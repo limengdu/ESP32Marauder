@@ -1,4 +1,4 @@
-import { setupMonitor } from './monitor.js?v=10';
+import { setupMonitor } from './monitor.js?v=11';
 import { setupSignalMap } from './signal-map.js?v=3';
 import { hasRadioObservation, setupFunctions } from './functions.js?v=15';
 import { setupCapture } from './capture.js?v=10';
@@ -165,7 +165,8 @@ async function setLocale(locale) {
   let text;
   try {
     if (!localeFiles.has(selected)) {
-      localeFiles.set(selected, fetch(`${selected}.json`, { cache: 'no-store' }).then((response) => {
+      const embedded = document.getElementById(`locale-${selected}`);
+      localeFiles.set(selected, embedded ? JSON.parse(embedded.textContent) : fetch(`${selected}.json`, { cache: 'no-store' }).then((response) => {
         if (!response.ok) throw new Error(`Locale HTTP ${response.status}`);
         return response.json();
       }));
@@ -2072,22 +2073,39 @@ elements.command.addEventListener('keydown', (event) => {
 });
 const navigationLinks = [...document.querySelectorAll('.nav-link')];
 const views = [...document.querySelectorAll('[data-view]')];
+const groupButtons = [...document.querySelectorAll('[data-jump]')];
+const toolSections = new Map(groupButtons.map(button => [button.dataset.jump, document.getElementById(button.dataset.jump)]));
+const smallScreen = matchMedia('(max-width: 540px) and (max-height: 540px)');
+const previewScreen = document.documentElement.hasAttribute('data-handheld-preview');
 const viewScroll = new Map();
-let currentView = '';
+let currentRoute = '';
+
+function navigateTo(hash) {
+  if (location.hash !== hash) history.pushState(null, '', hash);
+  showView();
+}
 
 /**
  * Switch workspace sections and restore each section's scroll position.
  * 切换工作台内容，并恢复各内容区的滚动位置。
  */
 function showView() {
-  const requested = location.hash.slice(1);
-  const selected = views.some((view) => view.id === requested) ? requested : 'functions';
-  if (selected === currentView) return;
+  const handheld = previewScreen || smallScreen.matches;
+  const requested = location.hash.slice(1) || 'functions';
+  const group = toolSections.get(requested);
+  const consolePage = handheld && requested === 'console';
+  const selected = group?.closest('[data-view]').id || (views.some(view => view.id === requested) ? requested : 'functions');
+  const route = [handheld, selected, group?.id || '', consolePage].join('/');
+  if (route === currentRoute) return;
   const content = document.getElementById('workspace-content');
-  if (currentView) viewScroll.set(currentView, content.scrollTop);
+  if (currentRoute) viewScroll.set(currentRoute, content.scrollTop);
+  document.body.classList.toggle('handheld', handheld);
+  document.body.dataset.screen = consolePage ? 'console' : selected;
+  document.body.classList.toggle('inside-tool', Boolean(group));
+  toolSections.forEach(section => section.classList.toggle('current-tool', section === group));
   views.forEach((view) => { view.hidden = view.id !== selected; });
   navigationLinks.forEach((link) => {
-    const active = link.hash === `#${selected}`;
+    const active = link.hash === (consolePage ? '#console' : `#${selected}`);
     link.classList.toggle('active', active);
     if (active) link.setAttribute('aria-current', 'page');
     else link.removeAttribute('aria-current');
@@ -2096,11 +2114,12 @@ function showView() {
     state.selectedNetwork = '';
     renderDetails();
   }
-  currentView = selected;
-  content.scrollTop = viewScroll.get(selected) || 0;
+  currentRoute = route;
+  content.scrollTop = viewScroll.get(route) || 0;
+  if (group && !handheld) group.scrollIntoView({ block: 'start' });
 }
 
-const viewLinks = [...document.querySelectorAll('a[href^="#"]')].filter((link) => views.some((view) => link.hash === `#${view.id}`));
+const viewLinks = [...document.querySelectorAll('a[href^="#"]')].filter(link => link.hash === '#console' || views.some(view => link.hash === `#${view.id}`));
 viewLinks.forEach((link) => link.addEventListener('click', (event) => {
   if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
   if (link.dataset.resultBand) {
@@ -2108,23 +2127,29 @@ viewLinks.forEach((link) => link.addEventListener('click', (event) => {
     renderNetworks();
   }
   event.preventDefault();
-  if (location.hash !== link.hash) history.pushState(null, '', link.hash);
-  showView();
-  if (link.dataset.jumpTarget) {
+  navigateTo(document.body.classList.contains('handheld') && link.dataset.jumpTarget ? '#' + link.dataset.jumpTarget : link.hash);
+  if (link.dataset.jumpTarget && !document.body.classList.contains('handheld')) {
     requestAnimationFrame(() => document.getElementById(link.dataset.jumpTarget)?.scrollIntoView({ block: 'start' }));
   }
 }));
-document.querySelectorAll('[data-jump]').forEach((button) => {
-  button.addEventListener('click', () => document.getElementById(button.dataset.jump).scrollIntoView({ block: 'start' }));
+groupButtons.forEach((button) => {
+  button.addEventListener('click', () => {
+    if (document.body.classList.contains('handheld')) navigateTo('#' + button.dataset.jump);
+    else toolSections.get(button.dataset.jump).scrollIntoView({ block: 'start' });
+  });
 });
 elements['band-filter'].addEventListener('change', renderNetworks);
 window.addEventListener('hashchange', showView);
 window.addEventListener('popstate', showView);
+smallScreen.addEventListener('change', showView);
+if ((previewScreen || smallScreen.matches) && location.hash === '#advanced' && ['survey', 'example'].includes(new URLSearchParams(location.search).get('map'))) {
+  history.replaceState(null, '', '#advanced-map');
+}
 showView();
 requestAnimationFrame(() => {
-  if (currentView === 'advanced' && ['survey', 'example'].includes(new URLSearchParams(location.search).get('map'))) {
+  if (!document.body.classList.contains('handheld') && location.hash === '#advanced' && ['survey', 'example'].includes(new URLSearchParams(location.search).get('map'))) {
     document.getElementById('advanced-map').scrollIntoView({ block: 'start', behavior: 'instant' });
-  } else if (!viewScroll.size) document.getElementById('workspace-content').scrollTop = 0;
+  }
 });
 elements.connect.addEventListener('click', connect);
 elements.disconnect.addEventListener('click', disconnect);
@@ -2177,9 +2202,9 @@ document.querySelectorAll('[data-locale]').forEach((button) => {
   button.addEventListener('click', () => setLocale(button.dataset.locale));
 });
 
-let savedLocale = 'en';
+let savedLocale = previewScreen ? 'zh-CN' : 'en';
 try {
-  savedLocale = localStorage.getItem(LOCALE_KEY) || 'en';
+  savedLocale = localStorage.getItem(LOCALE_KEY) || savedLocale;
 } catch (error) {
   console.warn('Locale preference unavailable', error);
 }

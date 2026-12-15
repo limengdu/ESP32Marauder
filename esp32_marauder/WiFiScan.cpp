@@ -17,6 +17,12 @@
 #include "UploadStreamBuffer.h"
 #include "CensorText.h"
 #include "lang_var.h"
+
+#ifdef HAS_BT
+bool connectionPending = false;
+bool operationInProgress = false;
+#endif
+
 #include <esp_ota_ops.h>
 
 #ifdef HAS_PSRAM
@@ -163,12 +169,14 @@ size_t WiFiScan::retainedBleDeviceCount() const {
   return ble_devices == nullptr ? 0 : ble_devices->size();
 }
 
-extern "C" int ieee80211_raw_frame_sanity_check(int32_t arg, int32_t arg2, int32_t arg3){
+extern "C" int marauder_raw_frame_sanity_check(int32_t arg, int32_t arg2, int32_t arg3){
     if (arg == 31337)
       return 1;
     else
       return 0;
 }
+extern "C" int ieee80211_raw_frame_sanity_check(int32_t, int32_t, int32_t)
+    __attribute__((weak, alias("marauder_raw_frame_sanity_check")));
 
 extern "C" {
   uint8_t esp_base_mac_addr[6];

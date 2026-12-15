@@ -1,0 +1,48 @@
+.handheld-only { display: none; }
+.handheld .handheld-only { display: flex; }
+.handheld .topbar { display: flex; flex-wrap: wrap; gap: 0; min-height: 0; padding: 0; }
+.handheld .brand, .handheld .topbar-tools { display: none; }
+.handheld[data-screen="overview"] .topbar-tools { display: flex; width: 100%; justify-content: space-between; padding: 2px 10px; }
+.handheld .page-nav { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); width: 100%; padding: 2px; gap: 1px; }
+.handheld .nav-link { min-width: 0; min-height: 44px; padding: 3px; white-space: normal; text-align: center; line-height: 1.15; }
+.handheld .workspace { display: grid; grid-template-columns: minmax(0,1fr); grid-template-rows: minmax(0,1fr); padding: 0; }
+.handheld .content { padding: 8px; scrollbar-gutter: auto; }
+.handheld .monitor-splitter, .handheld .serial-monitor, .handheld .content > footer,
+.handheld .workspace-device, .handheld .command-heading p, .handheld .command-heading + .command-jumps ~ section { display: none; }
+.handheld[data-screen="overview"] .workspace-device,
+.handheld[data-screen="functions"]:not(.inside-tool) .workspace-device { display: flex; padding: 6px 10px; margin: 0 0 6px; }
+.handheld .workspace-device .device-icon { display: none; }
+.handheld .workspace-device .button { width: auto; margin: 0; }
+.handheld .command-heading h1 { margin: 0 0 8px; font-size: 18px; }
+.handheld .command-jumps { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 6px; margin: 0; }
+.handheld .command-jumps button { min-height: 45px; text-align: left; padding: 7px 12px; font-size: 14px; }
+.handheld.inside-tool .command-heading, .handheld.inside-tool .command-jumps { display: none; }
+.handheld .command-heading + .command-jumps ~ section.current-tool { display: block; margin: 0; padding: 10px; }
+.handheld .operation-grid { grid-template-columns: 1fr; }
+.handheld .operation-card { gap: 6px; padding: 10px; }
+.handheld .operation-card h3 { font-size: 15px; }
+.handheld .operation-actions .button, .handheld .button, .handheld .text-button,
+.handheld .command-link, .handheld .operation-field select, .handheld .operation-field input,
+.handheld .survey-views button, .handheld .icon-button, .handheld select { min-height: 44px; }
+.handheld .showcase-heading { flex-wrap: wrap; gap: 6px; }
+.handheld .band-score { flex-direction: row; }
+.handheld .detail-panel { margin: 4px; width: calc(100% - 8px); max-width: none; max-height: calc(100% - 8px); }
+.handheld .detail-panel header { position: sticky; top: -16px; background: white; padding: 2px 0; }
+.handheld[data-screen="console"] .workspace { grid-template-rows: auto minmax(0,1fr); }
+.handheld[data-screen="console"] .content { display: contents; }
+.handheld[data-screen="console"] .content > :not(#notice) { display: none; }
+.handheld[data-screen="console"] #notice { grid-row: 1; margin: 0; }
+.handheld[data-screen="console"] .serial-monitor { grid-area: 2/1; display: flex; border-radius: 0; }
+.handheld .monitor-header, .handheld .monitor-toolbar, .handheld .command-form { padding: 3px 8px; gap: 4px; }
+.handheld #monitor-expand, .handheld .monitor-footer span:first-child { display: none; }
+.handheld .monitor-toolbar { flex-wrap: nowrap; overflow-x: auto; }
+.handheld .monitor-toolbar > * { flex-shrink: 0; }
+.handheld .monitor-toolbar button, .handheld .monitor-focus, .handheld .send { min-height: 44px; }
+.handheld .monitor-toolbar button { white-space: nowrap; }
+.handheld .log { padding: 6px 10px; }
+html[data-handheld-preview] { background: #e8eee8; }
+html[data-handheld-preview] body { width: min(480px,100%); height: min(320px,100dvh); margin: min(4vh,24px) auto 0; }
+html[data-handheld-preview] .app { height: 100%; }
+@media (max-height: 360px) {
+  html[data-handheld-preview] body { margin-top: 0; }
+}

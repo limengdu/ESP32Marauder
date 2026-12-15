@@ -14,6 +14,12 @@ Open <http://127.0.0.1:8765/> in Chrome or Edge. Click **Connect device** and se
 
 To stop a foreground preview server, press `Ctrl+C` in its terminal.
 
+## 3.5-inch landscape layout
+
+At 480×320, the same console opens one tool at a time. Use the five tabs to open basic commands, Wi-Fi results, advanced tools, device overview, or the serial monitor. Tap a tool group to open it and tap its top tab to return to the directory. Device overview includes the language selector and USB connection controls.
+
+Open the [standalone 480×320 preview](../c5-handheld-preview.html) locally to browse the menus and the built-in heatmap example. Run `python3 tools/build_handheld_preview.py` from the repository root to refresh that file after changing the console. Live operations require the board and a browser with Web Serial. The [handheld hardware design](../D1_3.5寸手持控制台.md) maps the same tools to the standalone display, storage and GPS.
+
 ## Basic commands
 
 Set the options in a card, review its description and displayed command, and click **Run operation**. Each card covers one device operation. Scan and observation cards include a **Scan duration** selector (`15 s`–`300 s`, or **Until stopped**). Timed scans automatically send `stopscan` and load results when the countdown ends, and **Stop task** in the monitor stops any task early.

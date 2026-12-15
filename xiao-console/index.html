@@ -6,7 +6,8 @@
   <title>XIAO Control</title>
   <link rel="stylesheet" href="style.css?v=11">
   <link rel="stylesheet" href="signal-plot.css?v=2">
-  <script type="module" src="app.js?v=21"></script>
+  <link rel="stylesheet" href="handheld.css?v=1">
+  <script type="module" src="app.js?v=22"></script>
 </head>
 <body>
   <div class="app">
@@ -18,6 +19,7 @@
           <a class="nav-link" href="#networks" data-i18n="networkTitle">Wi-Fi results</a>
           <a class="nav-link" href="#advanced" data-i18n="advancedPage">Advanced tools</a>
           <a class="nav-link" href="#overview" data-i18n="overview">Overview</a>
+          <a class="nav-link handheld-only" href="#console" data-i18n="consoleTitle">Serial monitor</a>
         </nav>
         <div class="topbar-tools"><div class="language-toggle" role="group" data-label="language" aria-label="Language"><button type="button" data-locale="zh-CN" lang="zh-CN" aria-pressed="false">&#20013;&#25991;</button><button type="button" data-locale="en" lang="en" aria-pressed="true">English</button></div><div class="top-status"><span id="top-dot" class="dot"></span><span id="top-status" data-i18n="disconnected">Disconnected</span></div></div>
       </header>

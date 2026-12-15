@@ -34,6 +34,15 @@ export function setupMonitor() {
   }
 
   function open() {
+    if (document.body.classList.contains('handheld') && location.hash !== '#console') {
+      location.hash = 'console';
+      requestAnimationFrame(focusInput);
+      return;
+    }
+    focusInput();
+  }
+
+  function focusInput() {
     scrollToEnd();
     const command = document.getElementById('command');
     if (!command.disabled) command.focus({ preventScroll: true });
