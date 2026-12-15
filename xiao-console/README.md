@@ -14,6 +14,20 @@ Open <http://127.0.0.1:8765/> in Chrome or Edge. Click **Connect device** and se
 
 To stop a foreground preview server, press `Ctrl+C` in its terminal.
 
+## 2.01-inch portrait preview
+
+Open [the standalone simulator](pocket/index.html) in a browser, or run the following command from the repository root and open <http://127.0.0.1:8201/>. The device uses a fixed 240 × 296 layout. Click the zoom percentage for a 1:1 pixel view, or open [the display alone](http://127.0.0.1:8201/?screen).
+
+```sh
+python3 -m http.server 8201 --bind 127.0.0.1 --directory xiao-console/pocket
+```
+
+Swipe or drag across the launcher to switch pages. Tap **All tools** for the full directory. Scroll vertically within a tool, swipe right to return, or press the orange side key to go home. The keyboard also supports the arrow keys, Escape and Home. Tap the timer to reopen an active task. **Device** switches the language and simulation speed (1×, 5× or 10×).
+
+The preview models the 43 operation cards, result views, monitor, signal map and capture workflow with local samples. The desktop console handles live devices. Use dummy input for join forms. CSV and log downloads contain demo readings. PCAP downloads contain synthetic records using LINKTYPE_USER0. **Signal map → My survey** keeps measurements per target and coordinate system in browser storage. The map menu opens target selection, coordinates, history, CSV export and clearing. Reset restores session samples and retains saved points.
+
+Run `python3 tools/build_pocket_preview.py` after changing the files under `pocket/` or the shared operation catalog, translations, map example or signal renderer. The resulting `pocket/index.html` includes all preview resources for offline use.
+
 ## 3.5-inch landscape layout
 
 At 480×320, the same console opens one tool at a time. Use the five tabs to open basic commands, Wi-Fi results, advanced tools, device overview, or the serial monitor. Tap a tool group to open it and tap its top tab to return to the directory. Device overview includes the language selector and USB connection controls.

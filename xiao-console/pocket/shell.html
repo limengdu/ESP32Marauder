@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; connect-src 'none'; base-uri 'none'; form-action 'none'">
+  <title>XIAO ESP32-C5 · 2.01″</title>
+  <style>/* styles */</style>
+</head>
+<body>
+  <header class="bar">
+    <div class="identity">
+      <svg viewBox="0 0 32 32" fill="none" aria-hidden="true"><rect width="32" height="32" rx="9" fill="currentColor"/><path d="M7 20V16M13 24V8M19 22V11M25 18V14" stroke="white" stroke-width="3" stroke-linecap="round"/></svg>
+      <strong>XIAO ESP32-C5</strong><span data-label="preview"></span>
+    </div>
+    <div class="options">
+      <span class="demo" data-label="demo"></span>
+      <button data-do="language" id="language"></button>
+      <button data-do="reset" id="reset"></button>
+    </div>
+  </header>
+  <main class="stage">
+    <div class="mount">
+      <div class="device">
+        <button class="side" data-do="home" aria-label="Home"></button>
+        <div class="glass">
+          <div id="screen">
+            <div id="view"></div>
+            <dialog id="sheet"></dialog>
+            <div id="toast" role="status" hidden></div>
+          </div>
+        </div>
+        <div class="chin" aria-hidden="true"><i></i><b>XIAO</b><div></div></div>
+      </div>
+    </div>
+    <nav class="dock"></nav>
+  </main>
+  <footer>
+    <span id="dimensions"></span>
+    <span id="guide"></span>
+  </footer>
+  <script type="module">/* modules */</script>
+</body>
+</html>

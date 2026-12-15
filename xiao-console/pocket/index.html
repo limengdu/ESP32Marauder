@@ -1,0 +1,1789 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; connect-src 'none'; base-uri 'none'; form-action 'none'">
+  <title>XIAO ESP32-C5 · 2.01″</title>
+  <style>:root {
+  --desk:#edf0f3; --ink:#222933; --secondary:#596573; --paper:#fff; --rule:#d4dae0;
+  --bg:#10151c; --panel:#202833; --highlight:#2c3745; --line:#323e4d;
+  --white:#f5f8fc; --gray:#afbdcd; --blue:#51c8ff; --green:#51e2af;
+  --orange:#ffb455; --pink:#ff849a; --purple:#bb9cff; --aqua:#50e0e1; --brand:#2266db;
+  --heat:linear-gradient(90deg,#1c554c,#176962,#168f80,#36b7a5,#8aeed7,#dcfff3);
+  --edge:10px; --pad:8px; --thin:1px solid var(--line);
+  --font:"PingFang SC","Hiragino Sans GB","Noto Sans SC","Source Han Sans SC",system-ui,sans-serif;
+  --mono:ui-monospace,"SFMono-Regular",Menlo,monospace;
+  --zoom:1;
+}
+*{box-sizing:border-box}
+body,h1,p,figure,dl,dd{margin:0}
+body{
+  display:grid;grid-template-rows:68px minmax(0,1fr) 56px;min-height:100dvh;
+  background:var(--desk);color:var(--ink);font:15px/1.5 var(--font);
+  font-variant-numeric:tabular-nums;-webkit-font-smoothing:antialiased;
+}
+button,select,input{font:inherit;color:inherit;background:none;border:0;padding:0;min-width:0}
+button,select{cursor:pointer;touch-action:manipulation}
+button{display:inline-flex;align-items:center;justify-content:center;gap:6px;font-weight:600}
+button:disabled{cursor:default;opacity:.42}
+button:focus-visible{outline:2px solid var(--blue);outline-offset:-3px}
+button:not(:disabled):active{filter:brightness(.85)}
+svg{flex:none;display:block}
+[hidden]{display:none!important}
+.bar,.identity,.options,.demo,footer,footer span,.dock{display:flex;align-items:center}
+.bar,footer{justify-content:space-between;padding:0 clamp(16px,3vw,48px)}
+.bar{background:var(--paper);border-bottom:1px solid var(--rule)}
+.identity{gap:12px}
+.identity svg{width:32px;color:var(--ink)}
+.identity strong{font:730 18px/1 system-ui,sans-serif;letter-spacing:-.55px}
+.identity span{border-left:1px solid var(--rule);padding-left:16px;margin-left:4px;font-size:15px;font-weight:500}
+.options{gap:10px;font-size:14px}
+.options button{height:36px;padding:0 10px;border-radius:7px;font-weight:500}
+.options button:hover,.dock button:hover:enabled{background:var(--desk)}
+.demo{color:var(--secondary);gap:8px;border-right:1px solid var(--rule);padding-right:20px;margin-right:4px}
+.demo:before{content:"";width:8px;height:8px;background:#1ca378;border-radius:50%}
+footer{color:var(--secondary);font-size:13px;border-top:1px solid var(--rule);background:#f8f9fb}
+footer span{gap:9px}
+.stage{
+  display:flex;flex-direction:column;align-items:center;justify-content:center;
+  gap:clamp(26px,4.6vh,60px);padding:24px 0 18px;
+  background:radial-gradient(ellipse at center,#f8fafcbc,transparent 75%),
+    radial-gradient(circle at 1px 1px,#cfd5db 0.8px,transparent 1px) center / 18px 18px;
+}
+.mount{width:calc(276px * var(--zoom));height:calc(352px * var(--zoom));position:relative}
+.device{
+  width:276px;height:352px;position:relative;transform:scale(var(--zoom));transform-origin:top left;
+  background:linear-gradient(110deg,#fdfdfb,#e9eae9 68%,#dedfdc);
+  padding:10px;border-radius:32px;
+  box-shadow:inset 0 1px 2px 1px white,inset 1px 0 1px 1px #fff,inset -2px -3px 4px #0002,
+    0 0 0 .7px #aaaeb0,0 2px 0 1px #b3b7b8,0 4px 0 1px #929598,0 5px 4px #14192433,
+    2px 12px 14px -4px #1c253340,6px 24px 40px -9px #1c25332b;
+}
+.glass{
+  width:256px;height:312px;border-radius:23px;padding:8px;background:#07090b;
+  box-shadow:inset 0 0 0 1px #030404,inset 0 1.4px 1px #606268,0 -1px 1px #9ea4a8,0 1px 1px white;
+}
+.chin{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;padding:0 12px;height:29px;color:#727779}
+.chin b{font:bold 12px/1 Arial,sans-serif;letter-spacing:1px;transform:scaleX(1.1);text-shadow:0 .7px #fff}
+.chin i{width:5px;height:5px;border-radius:50%;background:#47cf94;border:1px solid #479a7a;box-shadow:0 0 4px #5ceeb099,0 1px 1px white}
+.chin div{justify-self:end;width:27px;height:6px;background:radial-gradient(circle,#55595c 1px,#8d9397 1.3px,transparent 1.6px) 0 0 / 5.4px 6px;filter:drop-shadow(0 1px #fff)}
+.side{
+  position:absolute;left:calc(100% - .4px);top:76px;width:5px;height:48px;
+  border-radius:0 3px 3px 0;background:linear-gradient(90deg,#b7440a,#ff8629 44%,#ff9848);
+  box-shadow:inset 0 1.5px 1px #ffd297,inset 0 -2px 1px #ae4615,1px 2px 2px #0003;
+}
+.side:active{transform:translateX(-1px)}
+.dock{
+  background:var(--paper);border:1px solid var(--rule);border-radius:15px;
+  box-shadow:0 2px 3px #23324008,0 6px 16px #23324009;
+  padding:5px;gap:2px;flex:none;
+}
+.dock button{height:38px;min-width:40px;border-radius:9px;padding:0 8px;font:550 14px system-ui,sans-serif}
+.dock .scale{min-width:63px}
+.dock i{height:20px;width:1px;background:var(--rule);margin:0 4px}
+#screen{
+  isolation:isolate;position:relative;width:240px;height:296px;background:var(--bg);color:var(--white);
+  font:14px/1.4 var(--font);font-variant-numeric:tabular-nums;overflow:hidden;border-radius:15px;
+  -webkit-tap-highlight-color:transparent;user-select:none;touch-action:pan-y;color-scheme:dark;
+}
+#view{height:100%;display:flex;flex-direction:column}
+#screen button{touch-action:pan-y}
+#screen button:enabled:hover{filter:brightness(1.18)}
+#screen button:enabled:active{background-color:var(--highlight)}
+.status,.heading,.actions,.row,.pair,.spread,.readout,.tabs{display:flex;align-items:center}
+.status{height:30px;flex:none;gap:6px;padding:1px 13px 0;font:650 12px system-ui}
+.status .time{margin-right:auto}
+.status .charge{position:relative;width:19px;height:10px;border:1px solid #c5cbd2;border-radius:3px;margin-left:-3px}
+.charge:after{content:"";position:absolute;inset:1px 3px 1px 1px;border-radius:1px;background:var(--green)}
+.charge:before{content:"";position:absolute;left:100%;top:2px;height:4px;width:2px;background:var(--gray);border-radius:1px}
+.status .running{font-size:11px;height:28px;color:var(--green);padding:0 3px}
+.launcher{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));grid-template-rows:repeat(3,1fr);gap:6px;padding:0 8px;flex:1}
+.tile{
+  flex-direction:column;gap:4px;background:linear-gradient(155deg,color-mix(in srgb,var(--tone) 9%,var(--panel)),var(--panel) 85%);
+  border-radius:12px;box-shadow:inset 0 1px #ffffff0d;font-weight:550;font-size:14px;
+}
+
+.tile:active{transform:scale(.96)}
+.pager{height:26px;flex:none;display:flex;align-items:center;justify-content:center}
+.pager button{height:26px;width:44px;justify-content:flex-end;padding:0 3px}
+.pager button+button{justify-content:flex-start}
+.pager button:before{content:"";width:6px;height:6px;border-radius:6px;background:#546070}
+.pager button[aria-current=true]:before{width:16px;background:var(--white)}
+.heading{height:40px;flex:none;border-bottom:var(--thin)}
+.heading button{width:40px;height:40px;flex:none}
+.heading h1{font-size:15px;line-height:1.12;text-align:center;flex:1;overflow-wrap:anywhere;font-weight:600}
+.scroll{touch-action:pan-y;overflow:auto;overscroll-behavior:contain;scrollbar-width:none;min-height:0;flex:1;padding:var(--pad)}
+.scroll::-webkit-scrollbar{display:none}
+.actions{padding:6px 8px 8px;gap:6px;border-top:var(--thin);flex:none}
+.btn{min-height:40px;border-radius:var(--edge);background:var(--highlight);padding:6px 9px;line-height:1.2;flex:1;font-size:14px}
+.btn svg:only-child{margin:auto}
+.btn.icon{flex:0 0 40px;padding:0}
+.primary{background:var(--blue);color:var(--bg)}
+.danger{color:var(--pink);background:#452431}
+#screen .primary:enabled:active{background:var(--aqua)}
+.pair{gap:6px;flex-wrap:wrap}
+.spread{justify-content:space-between;gap:6px}
+.row{
+  min-height:45px;width:100%;gap:8px;text-align:left;justify-content:flex-start;
+  border-bottom:var(--thin);padding:7px 4px;font-weight:500;line-height:1.28;overflow-wrap:anywhere;
+}
+.row:last-child{border:0}
+.row>span:not(.bars){flex:1;min-width:0}
+.row>svg:last-child{margin-left:auto;color:var(--gray)}
+.row b{font-weight:600;font-size:14px;white-space:nowrap}
+small,.note,.metric dt,.caption{font-size:12px;color:var(--gray);font-weight:450}
+small{display:block;line-height:1.4;margin-top:2px}
+.note{line-height:1.48;padding:5px 2px;overflow-wrap:anywhere}
+.caption{margin:10px 4px 2px;color:var(--blue);font-weight:600}
+.caption:first-child{margin-top:1px}
+.stack{display:grid;gap:8px;grid-template-columns:minmax(0,1fr)}
+.panel,.metric{background:var(--panel);padding:9px;border-radius:var(--edge);overflow-wrap:anywhere}
+.metric{flex:1}
+.metric dd{font:650 23px/1.35 system-ui}
+.blue{color:var(--blue)} .green{color:var(--green)} .orange{color:var(--orange)} .pink{color:var(--pink)}
+.readout{gap:6px;font-size:13px;min-height:32px;justify-content:space-between;border-bottom:var(--thin)}
+.readout span{color:var(--gray);flex:none}
+.readout b{text-align:right;overflow-wrap:anywhere;min-width:0;font-weight:550}
+.readout:last-child{border:0}
+.field{display:block;font-size:12px;color:var(--gray)}
+.field button,.search{
+  width:100%;min-height:39px;background:var(--panel);padding:6px 9px;border-radius:8px;
+  text-align:left;justify-content:space-between;color:var(--white);font-size:14px;font-weight:500;overflow-wrap:anywhere;
+}
+.field button{margin-top:3px}
+.field button span{min-width:0}
+.field svg,.search svg{color:var(--gray)}
+.search{justify-content:flex-start;min-height:34px}
+.search span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.check{font-weight:500;text-align:left;font-size:13px;justify-content:flex-start;min-height:40px;width:100%}
+.check svg{color:var(--blue)}
+.tabs{gap:3px;padding:3px;border-radius:9px;background:var(--panel)}
+.tabs button{min-height:32px;font-size:12px;border-radius:6px;color:var(--gray);flex:1}
+.tabs [aria-pressed=true]{background:var(--highlight);color:var(--white)}
+.bars{width:18px;height:15px;display:inline-flex;gap:2px;align-items:flex-end;flex:none}
+.bars i{width:3px;background:var(--gray);opacity:.24;border-radius:1px}
+.bars .on{background:currentColor;opacity:1}
+.empty{text-align:center;padding:20px 6px;line-height:1.55;color:var(--gray);font-size:13px}
+.big{font:680 28px/1.2 system-ui;letter-spacing:-.7px}
+.chart{display:block;width:100%;height:70px;margin:5px 0;cursor:crosshair}
+.track{height:5px;border-radius:4px;background:var(--highlight);overflow:hidden}
+.track i{display:block;height:100%;background:var(--green)}
+.map{display:block;width:100%;height:111px;position:relative;border-radius:8px;overflow:hidden;background:var(--panel);cursor:crosshair}
+.map canvas,.map svg{width:100%;height:100%;position:absolute;inset:0}
+.map.full{height:168px}
+.legend{display:flex;align-items:center;gap:6px;font-size:11px}
+.legend i{flex:1;border-radius:3px;height:6px;background:var(--heat)}
+.map-view .note{padding:0 2px}
+.map-view>.stack{gap:4px}
+.map-view>.stack:has(.map:not(.full)){gap:3px}
+.map-view .spread{min-height:28px}
+.map-view .spread button{width:38px;height:29px;flex:none}
+.map-view small{margin:0}
+.scroll-mark{position:absolute;right:2px;top:0;width:2px;pointer-events:none;opacity:.53;background:var(--gray);border-radius:4px}
+.heading h1:lang(en){line-height:1.08}
+.heading h1.long{font-size:12px}
+.scroll:focus-visible{outline:1px solid var(--blue);outline-offset:-2px}
+#view,.scroll{position:relative}
+.chart-box .note{padding:0;line-height:1.3}
+.chart-box .stack{gap:5px}
+.chart-box .check{min-height:30px}
+.chart-box .chart{height:52px;margin:3px 0}
+.chart-box .panel{padding:7px 9px}
+.dual-view .stack{gap:6px}
+.dual-view .metric{padding:6px 8px}
+.dual-view .panel{padding:6px 9px;line-height:1.25}
+.dual-view .panel small{margin-top:1px}
+.dual-view .panel b{font-size:13px}
+.dual-view .panel .spread{flex-wrap:wrap;gap:2px}
+.dual-view .panel .spread small{flex-shrink:0}
+.meter{display:flex;align-items:flex-end;justify-content:center;gap:3px;height:38px}
+.meter i{flex:1;background:var(--line);border-radius:2px}
+.meter i.on{background:var(--green)}
+#screen .btn:disabled{opacity:.65}
+#screen .btn:not(.icon){overflow-wrap:anywhere}
+#screen .btn.icon{height:40px}
+#screen .field button:enabled:hover,#screen .row:enabled:hover{background-color:var(--highlight)}
+#screen .row b{max-width:90px;white-space:normal}
+#screen .row .bars{flex:0 0 18px}
+
+
+.log{font-family:var(--mono);overflow-wrap:anywhere;white-space:pre-wrap;line-height:1.55;user-select:text}
+.log .sent{color:var(--blue)}
+.log .system{color:var(--orange)}
+#sheet{
+  margin:0;padding:0;position:absolute;inset:0;width:100%;height:100%;max-height:none;max-width:none;
+  border:0;background:var(--bg);color:var(--white);
+}
+#sheet[open]{display:flex;flex-direction:column}
+#toast{position:absolute;top:46px;left:12px;right:12px;background:var(--white);color:var(--bg);text-align:center;font-size:13px;font-weight:600;padding:10px;box-shadow:0 4px 18px #0005;border-radius:10px;pointer-events:none;overflow-wrap:anywhere}
+.editor{font-size:16px;width:100%;height:38px;background:var(--panel);padding:6px 8px;border:0;border-bottom:2px solid var(--blue);outline:0;user-select:text}
+.keyboard{padding:5px 4px;display:flex;flex-direction:column;gap:4px;flex:1}
+.keyboard div{display:flex;justify-content:center;gap:3px;flex:1}
+.keyboard button{background:var(--highlight);border-radius:5px;flex:1;font:550 14px system-ui}
+.keyboard .wide{flex:1.8;font-size:12px}
+.keyboard .enter{background:var(--blue);color:var(--bg)}
+.keyboard .space{flex:3}
+:lang(en) .tile{font-size:13px}
+:lang(en) .btn{font-size:13px}
+:lang(en) .heading h1{font-size:14px}
+@media (max-width:650px) {
+  body{grid-template-rows:56px minmax(0,1fr) 64px}
+  .identity{gap:8px}
+  .identity strong{font-size:15px}
+  .identity svg{width:26px}
+  .identity span,.options button span{display:none}
+  .options .demo{font-size:11px;padding-right:6px;margin-right:0;gap:4px}
+  .demo:before{height:6px;width:6px}
+  .options{gap:1px}
+  footer{flex-direction:column;justify-content:center;gap:5px;font-size:12px}
+  .dock button{padding:0 5px;min-width:37px}
+}
+@media(max-width:370px){.options .demo{display:none}.dock button{min-width:32px}}
+@media (prefers-reduced-motion:no-preference){
+  .tile{transition:filter .12s,transform .12s}
+  .arrive{animation:arrive .14s ease-out}
+  @keyframes arrive{from{opacity:.45;transform:translateX(6px)}}
+}
+body.native{display:block;min-height:0;background:var(--bg)}
+.native .stage,.native .mount,.native .glass,.native .device{display:contents}
+.native .bar,.native footer,.native .chin,.native .side,.native .dock{display:none}
+.native #screen{border-radius:0}
+</style>
+</head>
+<body>
+  <header class="bar">
+    <div class="identity">
+      <svg viewBox="0 0 32 32" fill="none" aria-hidden="true"><rect width="32" height="32" rx="9" fill="currentColor"/><path d="M7 20V16M13 24V8M19 22V11M25 18V14" stroke="white" stroke-width="3" stroke-linecap="round"/></svg>
+      <strong>XIAO ESP32-C5</strong><span data-label="preview"></span>
+    </div>
+    <div class="options">
+      <span class="demo" data-label="demo"></span>
+      <button data-do="language" id="language"></button>
+      <button data-do="reset" id="reset"></button>
+    </div>
+  </header>
+  <main class="stage">
+    <div class="mount">
+      <div class="device">
+        <button class="side" data-do="home" aria-label="Home"></button>
+        <div class="glass">
+          <div id="screen">
+            <div id="view"></div>
+            <dialog id="sheet"></dialog>
+            <div id="toast" role="status" hidden></div>
+          </div>
+        </div>
+        <div class="chin" aria-hidden="true"><i></i><b>XIAO</b><div></div></div>
+      </div>
+    </div>
+    <nav class="dock"></nav>
+  </main>
+  <footer>
+    <span id="dimensions"></span>
+    <span id="guide"></span>
+  </footer>
+  <script type="module">const groups = {"wifiBasic":["wifiApScan","wifiScan","sniffprobe","sniffraw","packetcount"],"wifiLists":["wifiResults","wifiStations","wifiProbes","wifiInfo","wifiSelect","wifiClear"],"radioControl":["channelRead","channelSet","channelHop"],"group_ble":["bleScan","bleResults"],"deviceControl":["stopTask","resync","deviceInfo","deviceSettings"],"dualBand":["dualScan","dualStop"],"motion":["motionStart","motionStatus","motionRecalibrate"],"lan":["lanJoinPassword","lanJoin","lanArp","lanPing","lanList","lanStop"],"detectors":["detectDisconnect","detectSae","detectPine","detectMulti","bleSkimmers","detectBluetooth","remoteIdScan","remoteIdList"],"signalFind":["signalFindWifi"],"group_gps":["gpsRead","gpsLive","gpsNmea"]};
+const labels = {"arpTitle":["ARP discovery","局域网设备（ARP）"],"pingTitle":["Ping check","主机响应（Ping）"],"sampleRate":["Sample rate","采样率"],"weak":["Weak","弱"],"strong":["Strong","强"],"languageName":["English","简体中文"],"notice":["Notice","提示"],"demoPassword":["Demo input","模拟输入"],"demoHelp":["Local simulation only","仅模拟操作"],"failed":["No response","未收到响应"],"actions":["Commands","命令列表"],"pin":["Address","地址"],"readDone":["Results updated","已更新结果"],"preview":["Handheld preview","手持控制台预览"],"demo":["Simulated data","模拟数据"],"reset":["Reset","重置"],"guide":["Swipe to switch pages · Swipe right to return","左右滑动翻页 · 右滑返回"],"actual":["Original pixels","原始像素"],"fit":["Fit to window","适应窗口"],"home":["Home","主页"],"back":["Back","返回"],"less":["Zoom out","缩小"],"more":["Zoom in","放大"],"page":["Page","第几页"],"wifi":["Wi-Fi scan","Wi-Fi 扫描"],"dual":["Dual band","双频巡检"],"map":["Signal map","信号地图"],"motion":["Motion · CSI","动作检测"],"ble":["Bluetooth","蓝牙扫描"],"tools":["All tools","更多工具"],"signal":["Signal finder","信号查找"],"lan":["Wi-Fi & LAN","连接与局域网"],"gps":["GPS","GPS 定位"],"capture":["Capture","数据抓包"],"console":["Monitor","串口监视器"],"device":["Device","设备概览"],"wifiBasic":["Wi-Fi observation","Wi-Fi 观测"],"wifiLists":["Results & selection","结果与选择"],"radioControl":["Channel controls","信道设置"],"deviceControl":["Device controls","设备控制"],"detectors":["Wireless events","无线事件检测"],"basic":["Basic controls","基础操作"],"advanced":["Advanced tools","高级工具"],"saved":["Saved","已保存"],"ok":["OK","确定"],"cancel":["Cancel","取消"],"start":["Start","开始"],"stop":["Stop","停止"],"clear":["Clear","清除"],"confirm":["Confirm","确认操作"],"done":["Done","已完成"],"settings":["Settings","设置"],"resetAsk":["Restore initial samples and end the task? Saved map points stay on this browser.","结束当前任务并恢复初始示例？保留已保存的地图测点。"],"empty":["No results yet","暂无结果"],"idle":["Idle","空闲"],"task":["Current task","当前任务"],"running":["Running","运行中"],"resume":["Open task","查看任务"],"busy":["Stop the current task first.","请先停止当前任务"],"stopped":["Task stopped","任务已停止"],"invalid":["Check your entry","请检查输入内容"],"choose":["Select a target","请选择目标"],"duration":["Duration","时长"],"forever":["Until stopped","手动停止"],"seconds":["s","秒"],"speed":["Simulation speed","模拟速度"],"scan":["Start scan","开始扫描"],"refresh":["Read results","读取结果"],"options":["Options","选项"],"export":["Export CSV","导出 CSV"],"targets":["Network","目标网络"],"read":["Read","读取"],"wifiOptions":["Scan options","扫描选项"],"all":["All","全部"],"band":["Band","频段"],"channel":["Channel","信道"],"strength":["Signal","信号"],"sort":["Sort","排序"],"strongest":["Strongest first","信号从强到弱"],"weakest":["Weakest first","信号从弱到强"],"search":["Name or address","搜索名称或地址"],"details":["Network details","网络详情"],"encryption":["Security","加密方式"],"stations":["Stations","关联终端"],"packets":["Packets","数据包"],"picked":["Selected","已选中"],"pick":["Select","选中"],"unpick":["Deselect","取消选中"],"deviceList":["List","结果列表"],"apClients":["Networks & stations","接入点与终端"],"clients":["Stations only","仅关联终端"],"removed":["Results cleared","结果已清除"],"clearAsk":["Clear this result list?","确认清空选定的结果列表？"],"apply":["Apply","应用"],"enabled":["On","开启"],"disabled":["Off","关闭"],"hop":["Channel hopping","自动跳频"],"phone":["Device","设备"],"address":["Address","地址"],"noMatch":["No match. Try another filter.","没有匹配项，请调整筛选条件"],"last":["Latest reading","最新读数"],"observations":["Observations","观测记录"],"noTask":["No active task","当前没有运行中的任务"],"baseline":["Save this spot","保存基准点"],"removeBase":["Clear baseline","清除基准点"],"delta":["Change since baseline","与基准点的差值"],"same":["Equal","相同"],"better":["stronger","较强"],"sweep":["Survey","巡检"],"find":["Track signal","跟踪信号"],"selected":["Target","目标"],"move":["Simulate movement","模拟移动"],"example":["Example","示例"],"survey":["My survey","我的测点"],"mapSetup":["Map setup","测点设置"],"radio":["Radio","信号类型"],"position":["Coordinates","坐标系"],"indoor":["Indoor","室内"],"geo":["Outdoor","室外"],"listen":["Listen","开始监听"],"record":["Record","记录测点"],"number":["Points","测点数"],"history":["History","历史记录"],"east":["East (m)","向东 (米)"],"north":["North (m)","向北 (米)"],"lon":["Longitude","经度"],"lat":["Latitude","纬度"],"useGps":["Use demo GPS","使用模拟 GPS"],"mapClear":["Clear this target’s history?","清除当前目标的全部测点？"],"mapHint":["Tap the grid or enter coordinates.","轻点网格或输入坐标"],"noSave":["Browser storage unavailable. Points are held in memory.","浏览器存储不可用，测点暂存于本页"],"recorded":["Point saved","已记录测点"],"live":["Live","实时"],"openMap":["Enlarge map","放大地图"],"grid":["Grid","每格"],"mode":["Mode","模式"],"passive":["Passive","被动监听"],"selftest":["Gateway test · 60 s","网关自测 · 60 秒"],"connected":["Connected","已连接"],"current":["Current connection","当前连接"],"manual":["Manual entry","手动输入"],"join":["Join Wi-Fi","连接 Wi-Fi"],"ssid":["Wi-Fi name","网络名称"],"secret":["Dummy input only","模拟密码（仅用示例）"],"calibrate":["Calibrate","重新校准"],"calibrating":["Calibrating","校准中"],"still":["Still","静止"],"possible":["Possible motion","可能有动作"],"detected":["Motion detected","检测到动作"],"rate":["Samples/s","每秒采样"],"score":["Motion score","动作分数"],"status":["Status","状态"],"sampling":["Waiting for samples","等待采样"],"sense":["Start sensing","开始检测"],"scanNear":["Refresh networks","刷新网络列表"],"named":["Name or BSSID","名称或地址"],"ambiguous":["Select a specific network","请在列表中选定同名网络"],"selfHint":["Keep still for the first 30 simulated seconds.","前 30 秒模拟校准，请保持静止"],"wifiState":["Wi-Fi status","Wi-Fi 状态"],"offline":["Disconnected","未连接"],"disconnect":["Disconnect","断开连接"],"gateway":["Gateway","网关"],"mask":["Netmask","子网掩码"],"check":["Check status","检查状态"],"consent":["I own this demo network","我有权检查此模拟网络"],"needConsent":["Confirm access in Wi-Fi & LAN","请先在局域网页确认授权"],"needJoin":["Join the demo Wi-Fi first","请先连接模拟 Wi-Fi"],"saveJoin":["Connect & save","连接并保存"],"savedWifi":["Saved Wi-Fi","已存网络"],"hosts":["Hosts","局域网设备"],"category":["Broadcast type","广播类型"],"events":["Events","事件"],"eventResult":["Sample event","模拟事件"],"latest":["Latest","最新"],"noEvents":["Start a task to see events.","启动任务后可查看记录"],"captureMode":["Mode","抓包类型"],"captureStart":["Start capture","开始抓包"],"download":["Save PCAP","保存 PCAP"],"demoFile":["Synthetic PCAP · demo data","模拟 PCAP · 示例数据"],"sampleFile":["Sample downloaded","已下载示例文件"],"downloaded":["Download started","已开始下载"],"fix":["GPS fix","定位状态"],"fixed":["Fixed","已定位"],"waiting":["Acquiring","定位中"],"missing":["No module","未接入"],"sat":["Satellites","卫星数"],"accuracy":["Accuracy","精度"],"alt":["Altitude","海拔"],"date":["Date","日期"],"text":["Summary","摘要"],"nmea":["NMEA","原始语句"],"gpsField":["Reading","读取项目"],"gpsState":["Demo GPS","模拟 GPS 状态"],"noGps":["Choose a valid fix in GPS","请在 GPS 页面切换为已定位"],"firmware":["Firmware","固件"],"networkCount":["Networks","网络数"],"language":["Language","界面语言"],"serial":["Serial link","串口连接"],"connect":["Connect","连接设备"],"reconnect":["Connect the demo in Device","请先在设备概览内连接模拟设备"],"battery":["Battery","电量"],"storage":["Storage","存储"],"local":["Local downloads","本地下载"],"version":["Preview","预览版"],"simulated":["Offline simulation · no radio or serial access","离线模拟，未连接真实设备"],"messages":["All messages","全部消息"],"received":["Device only","仅设备消息"],"sent":["Commands only","仅发送消息"],"filter":["Log filter","消息筛选"],"auto":["Auto scroll","自动滚动"],"font":["Font size","字号"],"logSave":["Save log","保存日志"],"logClear":["Clear log","清空日志"],"input":["Command","输入命令"],"send":["Send","发送"],"unsupported":["Unknown demo command","不支持的模拟命令"],"space":["Space","空格"],"inputHint":["Enter a value","请输入内容"],"observe":["Start observation","开始观测"],"stats":["Statistics","统计"],"activity":["Activity","动态"],"packetsPerSec":["Packets/s","每秒包数"],"records":["Records","记录"],"onDevice":["Demo unit","模拟设备"],"bleType":["Type","类型"],"reveal":["View results","查看结果"],"recheck":["Refresh","刷新"],"waitingFor":["Waiting for results","正在等待结果"],"screen":["Display","显示屏"],"detailsMore":["More options","更多选项"],"wifiApScan":["Access point scan","扫描接入点"],"wifiScan":["Access point and station scan","扫描接入点及关联终端"],"sniffprobe":["Network discovery requests","网络发现请求"],"sniffraw":["Raw frame observation","原始无线数据"],"packetcount":["Packet counts","数据包计数"],"wifiResults":["Read Wi-Fi results","读取 Wi-Fi 结果"],"wifiStations":["List observed stations","查看关联设备记录"],"wifiProbes":["List observed network names","查看发现的网络名称"],"wifiInfo":["Read access point details","读取接入点详情"],"wifiSelect":["Toggle access point selection","切换接入点选中状态"],"wifiClear":["Clear device results","清空设备结果"],"channelRead":["Read current channel","读取当前频道"],"channelSet":["Set channel","设置频道"],"channelHop":["Channel hopping","频道自动切换"],"bleScan":["Scan Bluetooth devices","扫描蓝牙设备"],"bleResults":["List Bluetooth results","读取蓝牙结果"],"stopTask":["Stop task","停止任务"],"resync":["Check serial connection","重新同步串口"],"deviceInfo":["Device information","设备信息"],"deviceSettings":["Read device settings","读取设备设置"],"dualScan":["Start dual-band survey","开始双频巡检"],"dualStop":["Stop and read both bands","停止并读取双频结果"],"motionStart":["Start motion sensing","开始动作感应"],"motionStatus":["Read motion status","读取感应状态"],"motionRecalibrate":["Recalibrate motion sensing","重新校准动作感应"],"lanJoinPassword":["Connect & save Wi-Fi","连接并保存 Wi-Fi"],"lanJoin":["Join saved Wi-Fi","连接已保存的 Wi-Fi"],"lanArp":["Discover local neighbors (ARP)","发现同网段设备（ARP）"],"lanPing":["Check responding hosts (Ping)","查看能回应的主机（Ping）"],"lanList":["Read discovered hosts","读取已发现主机"],"lanStop":["Stop LAN scan","停止局域网扫描"],"detectDisconnect":["Observe disconnect frames","监听断连帧"],"detectSae":["Observe SAE negotiation","监听 SAE 协商"],"detectPine":["Observe hotspot signatures","识别异常热点特征"],"detectMulti":["Observe networks with multiple names","检测多名称热点"],"bleSkimmers":["Scan for card skimmers","检测蓝牙盗刷器"],"detectBluetooth":["Detect Bluetooth broadcast types","检测指定蓝牙广播"],"remoteIdScan":["Receive Remote ID broadcasts","接收无人机身份广播（Remote ID）"],"remoteIdList":["Read received Remote IDs","读取收到的无人机广播"],"signalFindWifi":["Track access point signal","读取选定接入点的实时信号"],"gpsRead":["Read GPS data","读取 GPS 数据"],"gpsLive":["Live GPS data","实时 GPS 数据"],"gpsNmea":["Live NMEA sentences","实时定位原始语句"]};
+const aliases = {"wifiApScan":"sniffbeacon","wifiScan":"scanall","sniffprobe":"sniffprobe","sniffraw":"sniffraw","packetcount":"packetcount","wifiResults":"list -a","wifiStations":"list -c","wifiProbes":"list -p","wifiInfo":"info -a","wifiSelect":"select -a","channelRead":"channel","channelSet":"channel -s","channelHop":"settings -s ChanHop","bleScan":"sniffbt","bleResults":"list -b","stopTask":"stopscan","deviceInfo":"info","deviceSettings":"settings","motionStart":"csimotion start","motionStatus":"csimotion status","motionRecalibrate":"csimotion recalibrate","lanJoin":"join -s","lanArp":"arpscan","lanPing":"pingscan","lanList":"list -i","lanStop":"stopscan","detectDisconnect":"sniffdeauth","detectSae":"sniffsae","detectPine":"sniffpinescan","detectMulti":"sniffmultissid","bleSkimmers":"sniffskim","detectBluetooth":"sniffbt -t","remoteIdScan":"remoteid scan","remoteIdList":"remoteid list","signalFindWifi":"foxhunt -w","gpsRead":"gps -g","gpsLive":"gpsdata","gpsNmea":"nmea"};
+const sample = [
+  [0, 0, -63], [4, 0, -58], [8, 0, -72], [12, 0, -83],
+  [0, 3, -50], [3, 3, -41], [6, 3, -55], [9, 3, -72], [12, 3, -81],
+  [0, 6, -54], [3, 6, -48], [6, 6, -61], [9, 6, -68], [12, 6, -75],
+];
+const channels = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 32, 36, 40, 44, 48, 52, 56, 60, 64, 68, 72, 76, 80, 84, 88, 92, 96, 100, 104, 108, 112, 116, 120, 124, 128, 132, 136, 140, 144, 149, 153, 157, 161, 165, 169, 173, 177];
+const paintField = (() => {
+const STOPS = [0x1c554c, 0x176962, 0x168f80, 0x36b7a5, 0x8aeed7, 0xdcfff3];
+const DEFAULT_DOMAIN = [-100, -20];
+const NEIGHBORS = 12;
+const LINE_WIDTH = 5;
+
+// Six equally spaced sRGB anchors across the active display range.
+// 六个 sRGB 颜色锚点等距分布在当前显示范围内。
+const ramp = new Uint32Array((STOPS.length - 1) * 256 + 1);
+for (let i = 1; i < STOPS.length; i++) {
+  const a = STOPS[i - 1], b = STOPS[i];
+  for (let j = 0; j <= 256; j++) {
+    let rgb = 0;
+    for (const shift of [16, 8, 0]) {
+      const start = (a >> shift) & 255;
+      rgb |= Math.round(start + (((b >> shift) & 255) - start) * j / 256) << shift;
+    }
+    ramp[(i - 1) * 256 + j] = rgb;
+  }
+}
+
+function displayDomain(domain) {
+  return Number.isFinite(domain?.[0]) && Number.isFinite(domain?.[1]) && domain[0] < domain[1]
+    ? domain : DEFAULT_DOMAIN;
+}
+
+function color(rssi, domain) {
+  const t = Math.max(0, Math.min(1, (rssi - domain[0]) / (domain[1] - domain[0])));
+  return ramp[Math.round(t * (ramp.length - 1))];
+}
+
+/** Map dBm to a CSS hex color, clamped to [minDbm, maxDbm] (default -100 to -20).
+ * 将 dBm 映射为 CSS 十六进制颜色；范围外取端点色，默认范围为 -100 至 -20。
+ */
+function signalColor(rssi, domain) {
+  return `#${color(rssi, displayDomain(domain)).toString(16).padStart(6, '0')}`;
+}
+
+function setPixel(data, index, rssi, domain) {
+  const rgb = color(rssi, domain);
+  data[index] = rgb >> 16;
+  data[index + 1] = (rgb >> 8) & 255;
+  data[index + 2] = rgb & 255;
+  data[index + 3] = 255;
+}
+
+function texture(ctx, width, height) {
+  const canvas = typeof OffscreenCanvas === 'function' ? new OffscreenCanvas(width, height)
+    : ctx.canvas.ownerDocument.createElement('canvas');
+  if (canvas.width !== width) canvas.width = width;
+  if (canvas.height !== height) canvas.height = height;
+  return canvas.getContext('2d');
+}
+
+function turn(a, b, c) {
+  return (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
+}
+
+/** Monotone chains around the sorted samples. 沿已排序的测点构建凸包的两条边链。 */
+function convexHull(points) {
+  const hull = [];
+  function append(p, base) {
+    while (hull.length >= base + 2 && turn(hull.at(-2), hull.at(-1), p) <= 0) hull.pop();
+    hull.push(p);
+  }
+  for (const p of points) append(p, 0);
+  const base = hull.length - 1;
+  for (let i = points.length - 2; i >= 0; i--) append(points[i], base);
+  hull.pop();
+  return hull;
+}
+
+// Sample the piecewise linear dBm profile along the segment, at device-pixel resolution.
+// 在线段方向按设备像素采样分段线性 dBm 曲线，横向宽度保持不变。
+function drawLine(ctx, points, axis, scale, domain) {
+  const a = points[0], b = points.at(-1);
+  const dx = b.x - a.x, dy = b.y - a.y;
+  const length = Math.hypot(dx, dy);
+  const count = Math.max(2, Math.min(8192, Math.ceil(length * scale) + 1));
+  const strip = texture(ctx, count, 1);
+  const image = strip.createImageData(count, 1);
+  let end = 1;
+  for (let i = 0; i < count; i++) {
+    const at = a[axis] + (b[axis] - a[axis]) * i / (count - 1);
+    while (end < points.length - 1 && points[end][axis] <= at) end++;
+    const p = points[end - 1], q = points[end];
+    const t = q[axis] === p[axis] ? 1 : Math.max(0, Math.min(1, (at - p[axis]) / (q[axis] - p[axis])));
+    setPixel(image.data, i * 4, p.rssi + t * (q.rssi - p.rssi), domain);
+  }
+  strip.putImageData(image, 0, 0);
+  ctx.transform(dx / length, dy / length, -dy / length, dx / length, a.x, a.y);
+  ctx.drawImage(strip.canvas, 0.5, 0, count - 1, 1, 0, -LINE_WIDTH / 2, length, LINE_WIDTH);
+}
+
+/** Inverse-square IDW; dense surveys use the nearest samples with a smooth radial cutoff.
+ * 平方反距离加权；密集测点使用近邻，权重随距离平滑降至零。
+ */
+function interpolator(points) {
+  if (points.length <= 128) return (x, y) => {
+    const base = points[0].rssi;
+    let total = 0, weights = 0;
+    for (const p of points) {
+      const d2 = (x - p.x) ** 2 + (y - p.y) ** 2;
+      if (d2 === 0) return p.rssi;
+      const w = 1 / d2;
+      total += w * (p.rssi - base);
+      weights += w;
+    }
+    return base + total / weights;
+  };
+
+  // A balanced kd-tree shares one index array; each interval's midpoint is its root.
+  // 平衡 kd 树共用一张索引表，每段的中间元素为该子树的根节点。
+  const order = Uint32Array.from(points, (_, i) => i);
+  function partition(lo, hi, byY) {
+    if (hi - lo <= 1) return;
+    const axis = byY ? 'y' : 'x';
+    order.subarray(lo, hi).sort((i, j) => points[i][axis] - points[j][axis]);
+    const mid = (lo + hi) >>> 1;
+    partition(lo, mid, !byY);
+    partition(mid + 1, hi, !byY);
+  }
+  partition(0, order.length, false);
+  const distances = new Float64Array(NEIGHBORS + 1);
+  const readings = new Float64Array(NEIGHBORS + 1);
+  let x, y, exact;
+  function nearest(lo, hi, byY) {
+    if (lo >= hi || exact !== undefined) return;
+    const mid = (lo + hi) >>> 1;
+    const p = points[order[mid]];
+    const dx = x - p.x, dy = y - p.y;
+    const d2 = dx * dx + dy * dy;
+    if (d2 === 0) { exact = p.rssi; return; }
+    const delta = byY ? dy : dx;
+    if (delta < 0) nearest(lo, mid, !byY);
+    else nearest(mid + 1, hi, !byY);
+    if (d2 < distances[0]) {
+      // Max-heap root: the outer radius of the current neighborhood.
+      // 最大堆的堆顶记录当前近邻范围的外缘。
+      let i = 0;
+      for (let child = 1; child < distances.length; child = i * 2 + 1) {
+        if (child + 1 < distances.length && distances[child + 1] > distances[child]) child++;
+        if (distances[child] <= d2) break;
+        distances[i] = distances[child]; readings[i] = readings[child];
+        i = child;
+      }
+      distances[i] = d2; readings[i] = p.rssi;
+    }
+    if (delta * delta <= distances[0]) {
+      if (delta < 0) nearest(mid + 1, hi, !byY);
+      else nearest(lo, mid, !byY);
+    }
+  }
+  return (px, py) => {
+    x = px; y = py; exact = undefined;
+    distances.fill(Infinity);
+    nearest(0, order.length, false);
+    if (exact !== undefined) return exact;
+    const radius2 = distances[0];
+    let base = 0, total = 0, weights = 0;
+    for (let i = 1; i < distances.length; i++) {
+      const w = (1 - distances[i] / radius2) ** 2 / distances[i];
+      if (!weights) base = readings[i];
+      total += w * (readings[i] - base);
+      weights += w;
+    }
+    if (weights) return base + total / weights;
+    // At an equidistant ring center, average all tied samples.
+    // 在等距圆环的中心，取全部等距测点的平均值。
+    let sum = 0, count = 0;
+    for (const p of points) if ((px - p.x) ** 2 + (py - p.y) ** 2 <= radius2) { sum += p.rssi; count++; }
+    return sum / count;
+  };
+}
+
+/** Marching squares; the bilinear saddle selects the pairing in four-crossing cells.
+ * 行进方格提取等值线；四边均有交点时，按双线性鞍点决定连接方式。
+ */
+function contours(ctx, field, cols, rows, left, top, sx, sy, low, high, domain) {
+  // Select round dBm levels (1, 2 or 5 times a power of ten) strictly inside both ranges.
+  // 取显示范围与实测范围内部的整刻度，间距为 1、2 或 5 乘以十的整数次幂。
+  const span = domain[1] - domain[0], target = span / 5;
+  const power = 10 ** Math.floor(Math.log10(target));
+  const factor = target / power;
+  const step = (factor < 1.5 ? 1 : factor < 3.5 ? 2 : factor < 7.5 ? 5 : 10) * power;
+  const first = Math.floor(Math.max(domain[0], low) / step) + 1;
+  const end = Math.ceil(Math.min(domain[1], high) / step);
+  const edges = new Float64Array(8);
+  ctx.lineWidth = 1;
+  ctx.lineCap = 'round';
+  for (let i = 0; i < Math.min(8, end - first); i++) {
+    const level = (first + i) * step;
+    const path = new Path2D();
+    function segment(a, b) {
+      path.moveTo(edges[a], edges[a + 1]);
+      path.lineTo(edges[b], edges[b + 1]);
+    }
+    for (let j = 0; j < rows - 1; j++) {
+      const y = top + j * sy;
+      for (let i = 0; i < cols - 1; i++) {
+        const k = j * cols + i;
+        const a = field[k] - level, b = field[k + 1] - level;
+        const c = field[k + cols + 1] - level, d = field[k + cols] - level;
+        if ((a >= 0) === (b >= 0) && (a >= 0) === (c >= 0) && (a >= 0) === (d >= 0)) continue;
+        const x = left + i * sx;
+        let n = 0;
+        if ((a >= 0) !== (b >= 0)) { edges[n++] = x + sx * a / (a - b); edges[n++] = y; }
+        if ((b >= 0) !== (c >= 0)) { edges[n++] = x + sx; edges[n++] = y + sy * b / (b - c); }
+        if ((c >= 0) !== (d >= 0)) { edges[n++] = x + sx * d / (d - c); edges[n++] = y + sy; }
+        if ((d >= 0) !== (a >= 0)) { edges[n++] = x; edges[n++] = y + sy * a / (a - d); }
+        if (n === 8 && a * c < b * d) { segment(0, 6); segment(2, 4); }
+        else { segment(0, 2); if (n === 8) segment(4, 6); }
+      }
+    }
+    ctx.strokeStyle = level <= domain[0] + span * 0.4 ? 'rgba(205, 255, 244, 0.36)' : 'rgba(9, 38, 39, 0.40)';
+    ctx.stroke(path);
+  }
+}
+
+function drawArea(ctx, points, left, top, right, bottom, low, high, domain) {
+  const width = right - left, height = bottom - top;
+  if (width <= 0 || height <= 0) return;
+  const hull = convexHull(points);
+  const path = new Path2D();
+  path.moveTo(hull[0].x, hull[0].y);
+  for (let i = 1; i < hull.length; i++) path.lineTo(hull[i].x, hull[i].y);
+  path.closePath();
+  if (low === high || high <= domain[0] || low >= domain[1]) {
+    ctx.fillStyle = signalColor(low, domain);
+    ctx.fill(path);
+    return;
+  }
+  ctx.clip(path);
+
+  // Fill and contours share grid nodes; the hull is clipped at full canvas resolution.
+  // 填色和等值线共用采样网格，凸包边缘按画布的实际分辨率裁切。
+  const budget = points.length <= 128 ? 20000 : 12000;
+  const step = Math.max(3, Math.max(width, height) / 384, Math.sqrt(width * height / budget));
+  const cols = Math.ceil(width / step) + 1, rows = Math.ceil(height / step) + 1;
+  const sx = width / (cols - 1), sy = height / (rows - 1);
+  const sample = interpolator(points);
+  const tile = texture(ctx, cols, rows);
+  const image = tile.createImageData(cols, rows);
+  const field = new Float64Array(cols * rows);
+  for (let j = 0; j < rows; j++) {
+    for (let i = 0; i < cols; i++) {
+      const k = j * cols + i;
+      field[k] = sample(left + i * sx, top + j * sy);
+      setPixel(image.data, k * 4, field[k], domain);
+    }
+  }
+  tile.putImageData(image, 0, 0);
+  ctx.drawImage(tile.canvas, 0.5, 0.5, cols - 1, rows - 1, left, top, width, height);
+  contours(ctx, field, cols, rows, left, top, sx, sy, low, high, domain);
+}
+
+/** Redraw a transparent canvas in CSS pixels (y down); return empty, point, line or area.
+ * The optional [minDbm, maxDbm] controls color and contours; interpolation uses measured dBm.
+ * 重绘专用透明画布；坐标为 CSS 像素，y 轴向下。可选范围控制颜色及等值线，插值使用实测 dBm。
+ */
+function drawSignalField(canvas, sites, width, height, domain) {
+  domain = displayDomain(domain);
+  const scale = Math.min(globalThis.devicePixelRatio || 1, 3, 8192 / Math.max(width, height),
+    Math.sqrt(8000000 / (width * height)));
+  const w = Math.max(0, Math.round(width * scale)) || 0, h = Math.max(0, Math.round(height * scale)) || 0;
+  if (canvas.width !== w) canvas.width = w;
+  if (canvas.height !== h) canvas.height = h;
+  const ctx = canvas.getContext('2d');
+  ctx.save();
+  try {
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.clearRect(0, 0, w, h);
+    if (w && h) ctx.setTransform(w / width, 0, 0, h / height, 0, 0);
+    ctx.imageSmoothingEnabled = true;
+    const valid = sites.filter(p => p && Number.isFinite(p.x) && Number.isFinite(p.y) && Number.isFinite(p.rssi));
+    if (!valid.length) return 'empty';
+    let left = Infinity, right = -Infinity, top = Infinity, bottom = -Infinity;
+    for (const p of valid) {
+      left = Math.min(left, p.x); right = Math.max(right, p.x);
+      top = Math.min(top, p.y); bottom = Math.max(bottom, p.y);
+    }
+    if (left === right && top === bottom) return 'point';
+    const axis = right - left >= bottom - top ? 'x' : 'y';
+    const second = axis === 'x' ? 'y' : 'x';
+    valid.sort((a, b) => a[axis] - b[axis] || a[second] - b[second]);
+    const points = valid.filter((p, i) => p.x !== valid[i + 1]?.x || p.y !== valid[i + 1]?.y);
+    const a = points[0], b = points.at(-1);
+    // Only floating-point roundoff counts as collinear; thin measurable triangles keep their hull.
+    // 仅在浮点舍入误差内视为共线，可分辨的窄三角形保留其凸包。
+    const error = 16 * Number.EPSILON * Math.max(1, Math.abs(left), Math.abs(right), Math.abs(top), Math.abs(bottom));
+    const tolerance = error * Math.hypot(b.x - a.x, b.y - a.y);
+    if (points.every(p => Math.abs(turn(a, b, p)) <= tolerance)) {
+      if (w && h) drawLine(ctx, points, axis, scale, domain);
+      return 'line';
+    }
+    if (w && h) {
+      let low = Infinity, high = -Infinity;
+      for (const p of points) { low = Math.min(low, p.rssi); high = Math.max(high, p.rssi); }
+      drawArea(ctx, points, Math.max(0, left), Math.max(0, top), Math.min(width, right), Math.min(height, bottom), low, high, domain);
+    }
+    return 'area';
+  } finally { ctx.restore(); }
+}
+
+return drawSignalField;
+})();
+const paths = {
+  back:'M14 5l-7 7 7 7', next:'M10 5l7 7-7 7', down:'M6 9l6 6 6-6',
+  home:'M3 10l9-7 9 7v10h-6v-6H9v6H3z',
+  minus:'M5 12h14', plus:'M5 12h14M12 5v14', close:'M6 6l12 12M6 18L18 6',
+  reset:'M3 5v6h6M3 11a9 9 0 1 1 2 7',
+  screen:'M4 4h16v14H4zM9 21h6', fit:'M9 4H4v5m11-5h5v5M4 15v5h5m6 0h5v-5',
+  language:'M3 5h11M8 2v3m4 0c-1 6-4 10-10 12m3-9c1 3 3 5 6 7m1 6 5-12 5 12m-8-4h6',
+  check:'M4 13l5 5L20 6', box:'M4 4h16v16H4z',
+  search:'M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0Zm-2 5 6 6',
+  save:'M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4', stop:'M6 6h12v12H6z',
+  swipe:'M3 12h18m-5-5 5 5-5 5M8 7l-5 5 5 5',
+  bt:'M5 6l13 11-6 5V2l6 5L5 18',
+  edit:'M4 16L16 4l4 4L8 20H4zm9-9 4 4',
+  erase:'M2 12l6-8h14v16H8zM12 9l6 6m0-6-6 6',
+  up:'M5 13l7-8 7 8h-4v6H9v-6z', wait:'M12 3a9 9 0 1 1-9 9 9 9 0 0 1 9-9zm0 4v5l4 2',
+  more:'M5 12h.2m6.8 0h.2m6.8 0h.2',
+  menu:'M4 6h16M4 12h16M4 18h16',
+  play:'M6 4v16l13-8z',
+  history:'M5 5v5h5M5 10a8 8 0 1 1 1 7m6-9v5l3 1',
+};
+function icon(name, size = 18) {
+  return `<svg aria-hidden="true" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${name === 'more' ? 3.8 : 1.9}" stroke-linecap="round" stroke-linejoin="round"><path d="${paths[name]}"/></svg>`;
+}
+
+const tiles = [
+  ['wifi','blue','<path d="M3 12Q18 0 33 12M8 18q10-8 20 0M13 24q5-4 10 0" stroke-width="4"/><circle cx="18" cy="30" r="2.5" fill="currentColor" stroke="none"/>'],
+  ['dual','green','<g stroke="none" fill="currentColor"><rect x="2" y="19" width="6" height="12" rx="2"/><rect x="11" y="10" width="6" height="21" rx="2"/><rect x="20" y="14" width="6" height="17" rx="2" opacity=".68"/><rect x="29" y="4" width="6" height="27" rx="2" opacity=".68"/></g>'],
+  ['map','orange','<path d="M3 9l10-4 10 4 10-4v22l-10 4-10-4-10 4z" fill="currentColor" opacity=".24"/><path d="M13 5 3 9v22l10-4 10 4 10-4V16M13 5v22m10-4v8"/><path d="M25 19q-7-6-7-11a7 7 0 0 1 14 0q0 5-7 11z" fill="currentColor" stroke="none"/><circle cx="25" cy="8" r="2.5" fill="var(--panel)" stroke="none"/>'],
+  ['motion','purple','<path d="M2 19h6l4-12 6 23 6-26 4 15h6" stroke-width="3.6"/>'],
+  ['ble','aqua','<rect x="6" y="1" width="24" height="34" rx="12" fill="currentColor" stroke="none" opacity=".18"/><path d="M10 11l15 13-7 6V6l7 6-15 13" stroke-width="3"/>'],
+  ['tools','gray','<g fill="currentColor" stroke="none"><rect x="4" y="4" width="12" height="12" rx="4"/><rect x="20" y="4" width="12" height="12" rx="4"/><rect x="4" y="20" width="12" height="12" rx="4"/><rect x="20" y="20" width="12" height="12" rx="4"/></g>'],
+  ['signal','green','<circle cx="18" cy="18" r="14"/><circle cx="18" cy="18" r="7" opacity=".6"/><path d="M18 18 30 6"/><circle cx="18" cy="18" r="2" fill="currentColor"/>'],
+  ['lan','blue','<rect x="10" y="3" width="16" height="10" rx="2"/><path d="M18 13v6M8 25v-6h20v6"/><path fill="currentColor" d="M3 25h10v7H3zM23 25h10v7H23z"/>'],
+  ['gps','orange','<circle cx="18" cy="18" r="12"/><path d="M18 2v7m0 18v7M2 18h7m18 0h7"/><circle cx="18" cy="18" r="4" fill="currentColor"/>'],
+  ['capture','pink','<path d="M3 5h10M3 5v10m30-10H23m10 0v10M3 31h10M3 31V21m30 10H23m10 0V21"/><circle cx="18" cy="18" r="7" fill="currentColor"/>'],
+  ['console','purple','<rect x="2" y="5" width="32" height="26" rx="5"/><path d="m9 13 5 5-5 5m9 0h8"/>'],
+  ['device','gray','<rect x="7" y="7" width="22" height="22" rx="4"/><path d="M12 3v4m6-4v4m6-4v4m-12 22v4m6-4v4m6-4v4M3 12h4m-4 6h4m-4 6h4m22-12h4m-4 6h4m-4 6h4"/><rect x="13" y="13" width="10" height="10" rx="1" fill="currentColor"/>'],
+];
+function tileIcon(id, size = 32) {
+  const [, tone, drawing] = tiles.find(tile => tile[0] === id);
+  return `<svg aria-hidden="true" width="${size}" height="${size}" viewBox="0 0 36 36" fill="none" style="color:var(--${tone})" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round">${drawing}</svg>`;
+}
+
+const $ = selector => document.querySelector(selector);
+const view = $('#view');
+const sheet = $('#sheet');
+const screenBox = $('#screen');
+const readStore = (key, fallback) => {
+  try { return JSON.parse(localStorage.getItem('pocket.' + key)) ?? fallback; }
+  catch { return fallback; }
+};
+function store(key, value) {
+  try { localStorage.setItem('pocket.' + key, JSON.stringify(value)); return true; }
+  catch { return false; }
+}
+let language = readStore('language', 1) === 0 ? 0 : 1;
+const t = key => Object.hasOwn(labels,key) ? labels[key][language] : key;
+const esc = value => String(value).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const pad = n => String(n).padStart(2, '0');
+const time = () => [new Date().getHours(), new Date().getMinutes()].map(pad).join(':');
+const accessPoints = [
+  ['Studio', 36, -42, 3], ['Studio', 6, -49, 2], ['Workshop', 149, -55, 1],
+  ['Lab Guest', 1, -61, 0], ['Workshop', 11, -64, 2], ['Meeting Room', 44, -66, 1],
+  ['Lab Guest', 157, -70, 0], ['Garden', 3, -79, 1],
+].map(([name, channel, base, clients], index) => ({
+  name, channel, base, clients, index, address: '02:00:00:10:00:' + pad(index + 1),
+  band: channel > 14 ? '5' : '2.4', security: name === 'Lab Guest' ? 'Open' : index === 0 ? 'WPA3' : 'WPA2',
+}));
+const beacons = [
+  ['Desk sensor', -46, 'BLE'], ['Gallery', -58, 'iBeacon'], ['Beacon 3', -64, 'BLE'], ['Studio tag', -77, 'BLE'],
+].map(([name, base, type], i) => ({name, base, type, index: i, address:'02:00:00:20:00:' + pad(i + 1)}));
+const demoHosts = [['Gateway','192.0.2.1'], ['Workstation','192.0.2.23'], ['Printer','192.0.2.40'], ['Sensor','192.0.2.61']];
+const gpsFields = ['fix','sat','lat','lon','alt','accuracy','date','text','nmea'];
+const observationIds = [...groups.wifiBasic, ...groups.detectors.slice(0, -1)];
+const timedIds = [...observationIds, 'bleScan','lanArp','lanPing','dualScan','capture'];
+const taskIds = [...timedIds, 'motionStart','signalFindWifi','gpsLive','gpsNmea','listen'];
+const allTools = ['wifi','wifiBasic','wifiLists','radioControl','ble','deviceControl','dual','map','motion','lan','detectors','signal','capture','gps','device','console'];
+
+function initialState() {
+  return {
+    page:0, linked:true, tick:0, speed:'5', job:null, logs:[], history:[], cursor:0,
+    filter:'messages', auto:true, font:readStore('font',12), command:'',
+    wifi:8, clients:true, probes:3, ble:4, selected:[], channel:'36', hop:'enabled', deviceList:'apClients',
+    band:'all', sort:'strongest', search:'', target:'0', detail:0, events:{}, remote:[],
+    baseline:null, durations:{lanArp:'60'}, packetMode:'packetcount', captureData:null,
+    timeline:[], sampleIndex:null, motionMode:'passive', motionTarget:'0', motionName:'', motionAddress:'',
+    motionChannel:'36', motionReading:null, motionStatus:'idle', motionLabel:'', movement:true, trackLabel:'',
+    wifiName:'Studio', savedWifi:['Studio'], savedIndex:'0', joinTarget:'0', joinName:'', consent:false,
+    hosts:[], bleType:'iBeacon', gpsState:'fixed', gpsField:'fix', gpsTime:0,
+    mapMode:'example', radio:'wifi', position:'indoor', mapTarget:'0', x:'0', y:'0', marker:5,
+    mapData:readStore('measurements',{}), mapZoom:1,
+  };
+}
+let s = initialState();
+let stack = [{id:'home', top:0}];
+const route = () => stack.at(-1).id;
+const active = id => s.job?.id === id;
+const networks = () => accessPoints.slice(0, s.wifi);
+const bluetooth = () => beacons.slice(0, s.ble);
+const signal = (item, tick = s.tick) => item.base + Math.round(4 * Math.sin(tick * .63 + item.index * 2));
+const seconds = id => s.durations[id] ?? '30';
+const durationText = value => Number(value) ? value + ' ' + t('seconds') : t('forever');
+const elapsedText = n => pad(Math.floor(n / 60)) + ':' + pad(n % 60);
+const jobTime = () => !s.job ? '' : elapsedText(s.job.duration ? Math.max(0, s.job.duration - s.job.elapsed) : s.job.elapsed);
+const needLink = () => !s.linked && (notify(t('reconnect')), true);
+const busy = () => !!s.job && (notify(t('busy')), true);
+const gpsFix = () => s.gpsState === 'fixed';
+const jobName = id => t(({wifiScan:'wifi',bleScan:'ble',signalFindWifi:'signal',motionStart:'motion',dualScan:'dual',listen:'map'})[id] || id);
+
+function log(message, type = 'received') {
+  s.logs.push({type, text:`${time()}  ${message}`});
+  if (s.logs.length > 5000) s.logs.shift();
+}
+
+function gpsData() {
+  const lat = 22.55 + Math.sin(s.gpsTime * .2) * .00012;
+  const lon = 113.93 + Math.sin(s.gpsTime * .15) * .0001;
+  const date = new Date().toISOString();
+  const sentence = `GPGGA,${date.slice(11,19).replaceAll(':','')},${22}${((lat-22)*60).toFixed(4)},N,113${((lon-113)*60).toFixed(4)},E,1,12,0.9,21.0,M,0.0,M,,`;
+  const checksum = Array.from(sentence).reduce((v, c) => v ^ c.charCodeAt(0), 0);
+  return {fix:t(s.gpsState), sat:gpsFix() ? 12 : 0, lat:lat.toFixed(6), lon:lon.toFixed(6),
+    alt:'21 m', accuracy:'±3 m', date:date.slice(0,10), text:`${lat.toFixed(5)} / ${lon.toFixed(5)}`,
+    nmea:'$' + sentence + '*' + checksum.toString(16).toUpperCase().padStart(2,'0')};
+}
+
+function startTask(id, page = route()) {
+  if (needLink() || busy()) return;
+  if (['signalFindWifi','capture'].includes(id) && !networks()[s.target]) return notify(t('choose'));
+  if (id.startsWith('lan') && (!s.consent || !s.wifiName)) return notify(t(s.consent ? 'needJoin' : 'needConsent'));
+  if (id.startsWith('gps') && !gpsFix()) return notify(t('noGps'));
+  if (id === 'motionStart' && !prepareMotion()) return;
+  if (id === 'listen' && !mapChoices()[s.mapTarget]) {
+    if (s.radio === 'wifi') s.wifi = 8;
+    else s.ble = 4;
+    s.mapTarget = '0';
+  }
+  const duration = timedIds.includes(id) ? Number(seconds(id)) : id === 'motionStart' && s.motionMode === 'selftest' ? 60 : 0;
+  s.job = {id, page, duration, elapsed:0, start:performance.now(), hop:s.hop, calibration:0};
+  if (id === 'dualScan') s.hop = 'enabled';
+  if (id === 'capture') s.captureData = {count:0, name:accessPoints[s.target].name, mode:s.packetMode, time:Date.now()};
+  if (id.startsWith('lan')) s.hosts = [];
+  if (id === 'remoteIdScan') s.remote = [];
+  if (id === 'motionStart' || id === 'signalFindWifi') {
+    s.sampleIndex = null;
+    s.timeline = [];
+    if (id === 'motionStart') s.motionSeries = s.timeline;
+    else s.signalSeries = s.timeline;
+    if (id === 'motionStart') {
+      s.motionStatus = 'calibrating';
+      s.motionReading = null;
+    } else s.trackLabel = accessPoints[s.target].name;
+  }
+  s.events[id] = [];
+  log(jobName(id),'sent');
+  tickJob(0);
+  render();
+  const scroll = $('#view .scroll');
+  if (scroll && route()!=='console') scroll.scrollTop = 0;
+}
+
+function tickJob(elapsed) {
+  const job = s.job;
+  job.elapsed = elapsed;
+  const {id} = job;
+  if (['wifiScan','wifiApScan','dualScan'].includes(id)) {
+    s.wifi = Math.min(accessPoints.length, 2 + elapsed);
+    if (id !== 'wifiApScan') s.clients = true;
+  }
+  if (id === 'bleScan') s.ble = Math.min(4, 1 + elapsed);
+  if (id.startsWith('lan')) s.hosts = demoHosts.slice(0, Math.min(id === 'lanArp' ? 4 : 3, elapsed + 1));
+  if (id === 'capture') s.captureData.count = Math.min(12000, (elapsed + 1) * 6);
+  if (id === 'signalFindWifi' || id === 'motionStart') {
+    const age = elapsed - job.calibration;
+    let value;
+    if (id === 'motionStart') {
+      const peak = s.movement ? Math.max(0, Math.sin(age * .38)) ** 6 : 0;
+      value = age < 30 ? null : Math.round(5 + 3 * Math.sin(age * 1.7) + 82 * peak);
+      s.motionReading = value;
+      s.motionStatus = value === null ? 'calibrating' : value > 60 ? 'detected' : value > 25 ? 'possible' : 'still';
+    } else value = signal(accessPoints[s.target], elapsed) - Math.round(6 + Math.sin(elapsed * .28) * 7);
+    s.timeline.push({elapsed, value});
+    if (s.timeline.length > 65) s.timeline.shift();
+  }
+  if (id.startsWith('gps')) s.gpsTime = elapsed;
+  if (id === 'sniffprobe') s.probes = 3;
+  if (observationIds.includes(id)) {
+    const list = s.events[id];
+    const count = (elapsed + 1) * (s.selected.length || 3) * 8;
+    const name = accessPoints[elapsed % accessPoints.length].name;
+    const message = ({
+      wifiScan:name, wifiApScan:name, sniffprobe:name, sniffraw:`${count} · DATA ${count / 2} · MGMT ${count / 2}`,
+      packetcount:`${count} · ${s.selected.map(i => accessPoints[i].name).join(', ') || t('all')}`,
+      detectDisconnect:`${name} · ${t('eventResult')}`, detectSae:`Studio · SAE ${elapsed+1}`,
+      detectPine:'Lab Guest · Demo AP', detectMulti:'Studio / Studio Guest', bleSkimmers:'BLE · Demo 02',
+      detectBluetooth:`${s.bleType} · ${-52 - elapsed % 7} dBm`, remoteIdScan:`Demo RID ${pad(elapsed%4+1)}`,
+    })[id];
+    list.unshift(`${elapsedText(elapsed)}  ${message}`);
+    if (list.length > 80) list.pop();
+    if (id === 'remoteIdScan' && elapsed < 4) s.remote.push(message);
+    if (elapsed % 3 === 0) log(message);
+  } else if (elapsed % 3 === 0) {
+    const metric = id === 'capture' ? s.captureData.count : id.startsWith('gps') ? gpsData()[id === 'gpsLive' ? 'text' : 'nmea']
+      : id.startsWith('lan') ? s.hosts.length : id === 'bleScan' ? s.ble : id === 'dualScan' ? s.wifi
+      : id === 'listen' ? signal(mapSource(),elapsed) : s.timeline.at(-1)?.value ?? t('calibrating');
+    log(`${jobName(id)}  ${metric}`);
+  }
+}
+
+function stopTask(completed = false) {
+  if (!s.job) return notify(t('noTask'));
+  const {id, hop} = s.job;
+  if (id === 'dualScan') s.hop = hop;
+  if (!networks()[s.target]) s.target='0';
+  if (Number.isInteger(+s.motionTarget) && !networks()[s.motionTarget]) s.motionTarget='0';
+  if (Number.isInteger(+s.joinTarget) && !networks()[s.joinTarget]) s.joinTarget='0';
+  if (!mapChoices()[s.mapTarget]) s.mapTarget='0';
+  s.selected = s.selected.filter(i=>i<s.wifi);
+  s.tick++;
+  s.job = null;
+  const status = t(completed ? 'done' : 'stopped');
+  log(jobName(id) + ' · ' + status, 'system');
+  render();
+  notify(status);
+}
+
+function updateJob() {
+  if (!s.job) return;
+  const {start, elapsed, duration} = s.job;
+  const now = Math.floor((performance.now() - start) * Number(s.speed) / 1000);
+  const end = duration ? Math.min(duration, now) : now;
+  if (end <= elapsed) return;
+  for (let i = Math.max(elapsed + 1, end - 80); i <= end; i++) tickJob(i);
+  if (duration && end === duration) return stopTask(true);
+  if (!pointer && [s.job.page, 'console', 'device', 'home','wifi','ble','lan','dual','signal','motion','capture','gps','map','plot','lanList','remoteIdList'].includes(route())) render();
+}
+
+function prepareMotion() {
+  const choice = s.motionTarget;
+  let name = networks()[choice]?.name;
+  if (choice === 'current') {
+    if (!s.wifiName) return notify(t('needJoin'));
+    name = s.wifiName;
+  } else if (choice === 'manual' || choice === 'join') {
+    const text = s.motionName.trim();
+    const mac = /^(?:[a-f0-9]{2}:){5}[a-f0-9]{2}$/i;
+    if (s.motionMode === 'selftest' && (!text || !mac.test(s.motionAddress))) return notify(t('invalid'));
+    if (choice === 'manual' && s.motionMode === 'passive' && !mac.test(text)) {
+      const matches = networks().filter(ap => ap.name === text);
+      if (matches.length > 1) return notify(t('ambiguous'));
+      if (!matches.length) return notify(t('choose'));
+    }
+    name = text;
+    if (choice === 'join' && text) s.wifiName = text;
+  }
+  if (!name) return notify(t('choose'));
+  s.motionLabel = name;
+  return true;
+}
+
+function download(name, data, type) {
+  const href = URL.createObjectURL(new Blob([data], {type}));
+  const a = document.createElement('a');
+  a.href = href;
+  a.download = 'demo-' + name;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(href), 30000);
+  notify(t('downloaded'));
+}
+function csv(name, rows) {
+  if (rows.length < 2) return notify(t('empty'));
+  const line = row => row.map(value => {
+    const clean = typeof value === 'string' && /^[=+@\-\t\r]/.test(value) ? "'" + value : value;
+    return '"' + String(clean).replaceAll('"','""') + '"';
+  }).join(',');
+  download(name + '.csv', '\ufeff' + rows.map(line).join('\r\n'), 'text/csv;charset=utf-8');
+}
+
+// LINKTYPE_USER0 keeps the preview payload separate from real radio traffic.
+function sampleCapture() {
+  const {count, time, name, mode} = s.captureData;
+  const bytes = new Uint8Array(24 + count * 80);
+  const header = new DataView(bytes.buffer);
+  header.setUint32(0, 0xa1b2c3d4, true);
+  header.setUint16(4, 2, true);
+  header.setUint16(6, 4, true);
+  header.setUint32(16, 65535, true);
+  header.setUint32(20, 147, true);
+  for (let i = 0; i < count; i++) {
+    const offset = 24 + 80 * i;
+    header.setUint32(offset, Math.floor(time / 1000) + Math.floor(i / 6), true);
+    header.setUint32(offset + 4, (i % 6) * 160000, true);
+    header.setUint32(offset + 8, 64, true);
+    header.setUint32(offset + 12, 64, true);
+    bytes.set(new TextEncoder().encode(`SIMULATED · ${name} · ${mode} · ${i}`).slice(0,64), offset + 16);
+  }
+  download('sample.pcap', bytes, 'application/vnd.tcpdump.pcap');
+}
+
+const mapChoices = () => s.radio === 'wifi' ? networks() : bluetooth();
+const mapSource = () => mapChoices()[s.mapTarget] || (s.radio === 'wifi' ? accessPoints : beacons)[0];
+const mapKey = () => [s.radio, mapSource().address, s.position].join('/');
+const historyPoints = () => s.mapData[mapKey()] || [];
+const exampleMode = () => s.mapMode === 'example';
+const isGeo = () => !exampleMode() && s.position === 'geo';
+const pointLabel = p => `${p.x}, ${p.y}${isGeo() ? '°' : ' m'}`;
+const mapData = () => exampleMode() ? sample.map(([x, y, rssi]) => ({x,y,rssi})) : historyPoints();
+let project, unproject;
+
+function mapPage(id) {
+  const live = active('listen');
+  const items = historyPoints();
+  if (id === 'mapSetup') {
+    return frame(t('mapSetup'), group(
+      field('radio','radio'), field('mapTarget','selected'), field('position','position'),
+      entry('x',isGeo() ? 'lon' : 'east'), entry('y',isGeo() ? 'lat' : 'north'),
+      isGeo() ? btn('useGps','useGps') : '', row('go:mapHistory','history',items.length + ' ' + t('records'))
+    ), btn('back','ok','primary'));
+  }
+  if (id === 'mapHistory') {
+    return frame(t('history'), items.length ? items.map((p,i) => row('point:' + i, pointLabel(p),
+      new Date(p.time).toLocaleTimeString(), p.rssi + ' dBm')).reverse().join('') : empty(),
+    btn('clearMap','clear','danger',!items.length) + btn('mapCsv','export','primary',!items.length));
+  }
+  const data = mapData();
+  const point = data[s.marker];
+  const full = id === 'plot';
+  const name = exampleMode() ? t('example') : mapSource().name;
+  const hint = point ? `${pointLabel(point)} · ${point.rssi} dBm` : `${s.x}, ${s.y} · ${t('mapHint')}`;
+  const fieldView = `<button class="map ${full?'full':''}" data-do="grid" aria-label="${t('map')}"><canvas></canvas></button>`;
+  if (full) {
+    const levels = [...new Map(data.map(p => [p.x + ',' + p.y,p.rssi])).values()];
+    const low = Math.min(...levels), high = Math.max(...levels);
+    const legend = low < high ? `<div class="legend"><span>${low}</span><i></i><span>${high} dBm</span></div>` : '';
+    return frame(name, group(fieldView,legend,note(hint)), '',
+      actionIcon('zoomMap',s.mapZoom===1?'plus':'minus',s.mapZoom===1?'more':'less'),'map-view');
+  }
+  return frame(t('map'), group(
+    tabs('mapMode', ['example','survey']),
+    fieldView, `<div class="spread"><small>${esc(hint)}</small>${actionIcon('go:plot','fit','openMap')}</div>`,
+    !exampleMode() ? row('go:mapSetup',name,t(s.position) + ' · ' + items.length + ' ' + t('records'), live ? signal(mapSource(),s.job.elapsed) + ' dBm' : '') : ''
+  ), exampleMode() ? btn('survey','survey','primary') : taskButton('listen','listen') + btn('record','record','primary',!live),
+  actionIcon('go:mapSetup','menu','mapSetup'),'map-view');
+}
+function plotMap() {
+  const canvas = $('.map canvas');
+  if (!canvas) return;
+  const data = mapData();
+  const width = canvas.parentElement.clientWidth, height = canvas.parentElement.clientHeight;
+  const latest = new Map(data.map(p => [p.x + ',' + p.y,p]));
+  const points = [...latest.values()];
+  const xs = points.map(p => p.x), ys = points.map(p => p.y);
+  const factor = isGeo() ? 111320 : 1;
+  const xScale = isGeo() ? factor * Math.max(.01, Math.cos(Number(s.y) * Math.PI / 180)) : 1;
+  if (!exampleMode()) { xs.push(Number(s.x)); ys.push(Number(s.y)); }
+  const span = Math.max((Math.max(...xs)-Math.min(...xs))*xScale/(width-28),
+    (Math.max(...ys)-Math.min(...ys))*factor/(height-24), .034);
+  const scale = (route() === 'plot' ? s.mapZoom : 1) / span;
+  const originX = (Math.max(...xs)+Math.min(...xs))/2, originY = (Math.max(...ys)+Math.min(...ys))/2;
+  const center = route() === 'plot' && s.mapZoom > 1 ? data[s.marker] : null;
+  const cx = center?.x ?? originX, cy = center?.y ?? originY;
+  project = p => ({x: width/2 + (p.x-cx)*xScale*scale,y:height/2 - (p.y-cy)*factor*scale,rssi:p.rssi});
+  unproject = (x,y) => ({x:((x-width/2)/scale/xScale+cx).toFixed(isGeo()?6:1),
+    y:((height/2-y)/scale/factor+cy).toFixed(isGeo()?6:1)});
+  const power = points.map(p => p.rssi);
+  const range = Math.min(...power) === Math.max(...power) ? [power[0]-1,power[0]+1] : [Math.min(...power),Math.max(...power)];
+  paintField(canvas, points.map(project), width, height, range);
+  const ctx = canvas.getContext('2d');
+  ctx.scale(canvas.width / width, canvas.height / height);
+  const color = key => getComputedStyle(screenBox).getPropertyValue('--'+key);
+  ctx.lineWidth = .65;
+  ctx.strokeStyle = 'rgba(230,250,255,.22)';
+  const grid = 2 ** Math.ceil(Math.log2(16 / scale));
+  const anchor = project({x:originX, y:originY});
+  ctx.beginPath();
+  for (let i = anchor.x % (grid*scale); i < width; i += grid*scale) {ctx.moveTo(i,0);ctx.lineTo(i,height);}
+  for (let i = anchor.y % (grid*scale); i < height; i += grid*scale) {ctx.moveTo(0,i);ctx.lineTo(width,i);}
+  ctx.stroke();
+  if (exampleMode()) {
+    ctx.lineWidth = 2;
+    ctx.strokeStyle = 'rgba(20,36,46,.65)';
+    for (const [x,y,a,b] of [[5.1,6,5.1,2.5],[5.1,1.4,5.1,0],[9.1,6,9.1,4.4],[9.1,3.3,9.1,1.5],[9.1,1.5,12,1.5]]) {
+      const p = project({x,y}), q = project({x:a,y:b});
+      ctx.beginPath(); ctx.moveTo(p.x,p.y); ctx.lineTo(q.x,q.y); ctx.stroke();
+    }
+  }
+  function dot(p, selected) {
+    const {x,y} = project(p);
+    ctx.beginPath(); ctx.arc(x,y,selected ? 5 : 3,0,Math.PI*2);
+    ctx.fillStyle = color(selected ? 'orange' : 'bg'); ctx.fill();
+    ctx.strokeStyle = color('white'); ctx.lineWidth = 1.4; ctx.stroke();
+  }
+  points.forEach(p => dot(p,false));
+  if (data[s.marker]) dot(data[s.marker],true);
+  else if (!exampleMode()) dot({x:Number(s.x),y:Number(s.y)},true);
+  ctx.font = '10px system-ui';
+  ctx.fillStyle = color('bg');
+  const unit = grid + ' m';
+  ctx.fillRect(0,height-10,ctx.measureText(unit).width+5,10);
+  ctx.fillStyle = color('white');
+  ctx.fillText(unit,2,height - 2);
+}
+function gridPick(event) {
+  const rect = $('.map').getBoundingClientRect();
+  const x = (event.clientX-rect.left) * $('.map').clientWidth / rect.width;
+  const y = (event.clientY-rect.top) * $('.map').clientHeight / rect.height;
+  const data = mapData();
+  let distance = exampleMode() ? Infinity : 8;
+  s.marker = -1;
+  data.forEach((p,i) => {
+    const pixel = project(p);
+    const d = Math.hypot(pixel.x-x,pixel.y-y);
+    if (d <= distance) {s.marker=i;distance=d;}
+  });
+  if (!exampleMode()) setPosition(data[s.marker] || unproject(x,y));
+  render();
+}
+function setPosition({x,y}) {
+  s.x = String(x);
+  s.y = String(y);
+}
+function recordPoint() {
+  if (!active('listen')) return;
+  const x = Number(s.x), y = Number(s.y);
+  if (!validCoordinate('x',s.x) || !validCoordinate('y',s.y)) return notify(t('invalid'));
+  const source = mapSource();
+  const rssi = Math.max(-98,Math.round(signal(source, s.job.elapsed) - (isGeo() ? 0 : 3 * Math.hypot(x,y))));
+  const points = s.mapData[mapKey()] ??= [];
+  points.push({x,y,rssi,time:new Date().toISOString()});
+  s.marker = points.length-1;
+  const saved = store('measurements',s.mapData);
+  log(`${source.name} · ${x},${y} · ${rssi} dBm`);
+  render();
+  notify(t(saved ? 'recorded' : 'noSave'));
+}
+function validCoordinate(key, text) {
+  const limit = s.position === 'geo' ? (key === 'x' ? 180 : 90) : 1000000;
+  return !!text.trim() && Number.isFinite(Number(text)) && Math.abs(Number(text)) <= limit;
+}
+function mapAction(action, value, event) {
+  switch (action) {
+    case 'record': return recordPoint();
+    case 'grid': return gridPick(event);
+    case 'zoomMap': s.mapZoom = s.mapZoom === 1 ? 2 : 1; break;
+    case 'point': s.marker=Number(value); setPosition(historyPoints()[s.marker]); back(); return back();
+    case 'survey': setOption('mapMode','survey'); return;
+    case 'useGps':
+      if (!gpsFix()) return notify(t('noGps'));
+      setPosition({x:gpsData().lon, y:gpsData().lat}); s.marker=-1; break;
+    case 'clearMap': return confirmAction('mapClear', () => {
+      delete s.mapData[mapKey()]; s.marker = -1;
+      store('measurements',s.mapData); render(); notify(t('removed'));
+    });
+    case 'mapCsv': return csv('map', [['time','radio','target','address','position','x','y','dBm'],
+      ...historyPoints().map(p=>[p.time,s.radio,mapSource().name,mapSource().address,s.position,p.x,p.y,p.rssi])]);
+    default: return;
+  }
+  render();
+}
+
+const btn = (action, label, cls = '', disabled = false) =>
+  `<button data-do="${action}" class="btn ${cls}" ${disabled?'disabled':''}>${esc(t(label))}</button>`;
+const actionIcon = (action, name, label, cls = '', disabled = false) =>
+  `<button data-do="${action}" class="${cls}" title="${esc(t(label))}" aria-label="${esc(t(label))}" ${disabled?'disabled':''}>${icon(name)}</button>`;
+const group = (...items) => `<div class="stack">${items.join('')}</div>`;
+const pair = (...items) => `<div class="pair">${items.join('')}</div>`;
+const note = text => `<p class="note">${esc(text)}</p>`;
+const empty = (key = 'empty') => `<p class="empty">${esc(t(key))}</p>`;
+const caption = key => `<p class="caption">${esc(t(key))}</p>`;
+const metric = (key, value, tone = 'green') => `<dl class="metric"><dt>${esc(t(key))}</dt><dd class="${tone}">${esc(value)}</dd></dl>`;
+const readout = (key, value) => `<div class="readout"><span>${esc(t(key))}</span><b>${esc(value)}</b></div>`;
+const check = (key, label) => `<button class="check" data-do="toggle:${key}" aria-pressed="${s[key]}">${icon(s[key] ? 'check' : 'box')}${t(label)}</button>`;
+const row = (action, key, sub = '', right = '', prefix = '', disabled = false) =>
+  `<button class="row" data-do="${action}" ${disabled?'disabled':''}>${prefix}<span>${esc(t(key))}${sub?`<small>${esc(sub)}</small>`:''}</span>${right ? `<b>${esc(right)}</b>` : ''}${icon('next',14)}</button>`;
+const heading = (title, right, close = 'back') => `<div class="heading">${actionIcon(close,'back','back')}<h1 class="${title.length>23?'long':''}">${esc(title)}</h1>${right}</div>`;
+const foot = buttons => buttons ? `<div class="actions">${buttons}</div>` : '';
+function frame(title, html, actions = '', right = '', cls = '') {
+  return heading(title,right || (s.job && route()!==s.job.page ? actionIcon('resume','wait','resume','green') : actionIcon('home','home','home'))) +
+    `<div class="scroll ${cls}">${html}</div>` + foot(actions);
+}
+function tabs(key, choices) {
+  return `<div class="tabs">${choices.map(value => `<button data-do="set:${key}:${value}" aria-pressed="${s[key]===value}">${t(value)}${key==='band' && value!=='all'?' GHz':''}</button>`).join('')}</div>`;
+}
+const fieldLabels = {
+  duration:'duration',band:'band',sort:'sort',target:'targets',channel:'channel',hop:'hop',deviceList:'deviceList',speed:'speed',
+  motionMode:'mode',motionTarget:'selected',motionChannel:'channel',joinTarget:'targets',savedIndex:'savedWifi',bleType:'category',
+  gpsState:'gpsState',gpsField:'gpsField', packetMode:'captureMode',filter:'filter',radio:'radio',position:'position',mapTarget:'selected',
+};
+function choices(key) {
+  const network = item => [String(item.index), `${item.name} · ${item.band} GHz`];
+  const names = keys => keys.map(k => [k,t(k)]);
+  switch (key) {
+    case 'duration': return (route()==='capture'? [30,60,300,0] : [15,30,60,120,300,0]).map(n => [String(n),durationText(n)]);
+    case 'speed': return ['1','5','10'].map(v => [v,v+'×']);
+    case 'band': return [['all',t('all')],['2.4','2.4 GHz'],['5','5 GHz']];
+    case 'sort': return names(['strongest','weakest']);
+    case 'target': return networks().map(network);
+    case 'channel': case 'motionChannel': return channels.map(n => [String(n),String(n)]);
+    case 'hop': return names(['enabled','disabled']);
+    case 'deviceList': return names(['apClients','clients']);
+    case 'motionMode': return names(['passive','selftest']);
+    case 'motionTarget': return [...networks().map(network), ...names(s.motionMode==='selftest' ? ['manual'] : ['manual','current','join'])];
+    case 'joinTarget': return [...networks().map(network), ...names(['manual'])];
+    case 'savedIndex': return s.savedWifi.map((name, i) => [String(i),name]);
+    case 'bleType': return names(['AirTag','iBeacon','Flock','Flipper','Meta']);
+    case 'gpsField': return names(gpsFields);
+    case 'gpsState': return names(['fixed','waiting','missing']);
+    case 'packetMode': return names(['packetcount','wifiApScan','sniffprobe','sniffraw']);
+    case 'filter': return names(['messages','received','sent']);
+    case 'radio': return [['wifi','Wi-Fi'],['ble','BLE']];
+    case 'position': return names(['indoor','geo']);
+    case 'mapTarget': return mapChoices().map(d => s.radio==='wifi'?network(d):[String(d.index),d.name]);
+  }
+}
+const durationId = () => ({wifi:'wifiScan',wifiOptions:'wifiScan',dual:'dualScan',ble:'bleScan'})[route()] || route();
+const currentValue = key => key === 'duration' ? seconds(durationId()) : s[key];
+function field(key, label = fieldLabels[key]) {
+  const value = choices(key).find(([id])=> id === currentValue(key))?.[1] ?? t('choose');
+  return `<div class="field">${t(label)}<button data-do="choose:${key}"><span>${esc(value)}</span>${icon('down',16)}</button></div>`;
+}
+function entry(key, label) {
+  const value = key === 'secret' ? (dummyLength ? '••••••' : '') : s[key];
+  return `<div class="field">${t(label)}<button data-do="edit:${key}:${label}"><span>${esc(value || t('inputHint'))}</span>${icon('edit',16)}</button></div>`;
+}
+function taskButton(id, label = 'start') {
+  if (active(id)) return btn('stop', t('stop')+' '+jobTime(),'danger');
+  if (s.job) return btn('resume',jobTime()+' · '+t('task'));
+  return btn('start:'+id,label,'primary');
+}
+function bars(value) {
+  return `<span class="bars ${value>-60?'green':value>-72?'blue':'orange'}">${[4,7,11,15].map((n,i) =>
+    `<i class="${value>=-90+i*11?'on':''}" style="height:${n}px"></i>`).join('')}</span>`;
+}
+function homeView() {
+  const status = s.job ? `<button class="running" data-do="resume">${icon('wait',13)}${jobTime()}</button>` :
+    `${s.linked?icon('bt',14):t('offline')}${s.wifiName?bars(-40):''}`;
+  const tile = ([id,tone]) => `<button class="tile" style="--tone:var(--${tone})" data-do="go:${id}">${tileIcon(id)}${t(id)}</button>`;
+  return `<div class="status"><span class="time">${time()}</span>${status}<span>86%</span><i class="charge"></i></div>
+    <div class="launcher">${tiles.slice(s.page*6,s.page*6+6).map(tile).join('')}</div>
+    <div class="pager">${[0,1].map(i => `<button data-do="page:${i}" aria-label="${t('page')} ${i+1}" aria-current="${s.page===i}"></button>`).join('')}</div>`;
+}
+
+function filtered() {
+  const query = s.search.trim().toLowerCase();
+  return networks().filter(d => (s.band==='all' || s.band===d.band) && (d.name+' '+d.address).toLowerCase().includes(query))
+    .sort((a,b) => (s.sort==='strongest'?-1:1)*(signal(a)-signal(b)));
+}
+function wifiPage(id) {
+  if (id === 'wifiOptions') return frame(t(id), group(field('duration'),field('band'),field('sort'),
+    btn('refreshWifi','refresh'),btn('wifiCsv','export','',!filtered().length),btn('go:wifiBasic','wifiBasic')),btn('back','done','primary'));
+  if (id === 'details') {
+    const d = accessPoints[s.detail];
+    const selected = s.selected.includes(d.index);
+    return frame(t('details'), `<div class="panel">${esc(d.name)}<small>${d.address}</small></div>`+
+      readout('strength',signal(d)+' dBm')+readout('band',d.band+' GHz')+readout('channel',d.channel)+readout('encryption',d.security)+
+      readout('packets',120+d.index*9+s.tick*13)+readout('stations',s.clients?d.clients:0)+
+      (s.clients ? Array.from({length:d.clients},(_,i)=>note(clientId(d.index,i))).join('') : ''),
+      btn('select:'+d.index,selected?'unpick':'pick')+btn('track:'+d.index,'signal','primary'));
+  }
+  const rows = filtered().map(d => row('detail:'+d.index, d.name, `${d.band} GHz · CH ${d.channel}${s.selected.includes(d.index)?' ✓':''}`,signal(d)+'',bars(signal(d))));
+  return frame(t('wifi'), group(
+    `<button class="search" data-do="edit:search:search">${icon('search',15)}<span>${esc(s.search||t('search'))}</span></button>`,
+    tabs('band',['all','2.4','5']), `<div>${rows.join('') || empty(s.wifi?'noMatch':'empty')}</div>`
+  ), taskButton('wifiScan','scan') + actionIcon('wifiCsv','save','export','btn icon',!rows.length),actionIcon('go:wifiOptions','more','wifiOptions'));
+}
+const clientId = (i,j) => '02:00:00:30:'+pad(i)+':'+pad(j+1);
+
+function dualPage() {
+  const rows = [...new Set(networks().map(d=>d.name))].map(name => {
+    const result = ['2.4','5'].map(b => networks().find(d=>d.band===b && d.name===name));
+    const difference = result.every(Boolean) ? signal(result[1]) - signal(result[0]) : null;
+    const winner = difference === null ? '' : difference === 0 ? t('same') : (difference>0?'5':'2.4')+' GHz +'+Math.abs(difference)+' dB';
+    return `<div class="panel"><div class="spread"><strong>${name}</strong><small class="green">${winner}</small></div>${result.map((d,i)=>{
+      if(!d) return '';
+      const delta = signal(d) - s.baseline?.[d.index];
+      return `<div class="spread"><small>${d.band}G · CH ${d.channel}</small><b class="${i?'green':'blue'}">${signal(d)}${Number.isFinite(delta)?' ('+(delta>0?'+':'')+delta+')':''} dBm</b></div>`;
+    }).join('')}</div>`;
+  });
+  const counters = ['2.4','5'].map((b,i)=>`<button data-do="band:${b}" class="metric"><span class="${i?'green':'blue'}">${b}G</span>${networks().filter(d=>d.band===b).length}</button>`).join('');
+  return frame(t('dual'), group(pair(counters),s.baseline?note(t('delta')):'',...rows, rows.length?'':empty(),
+    btn('baseline','baseline','',!s.wifi),btn('removeBase','removeBase','',!s.baseline)), taskButton('dualScan','sweep')+
+      actionIcon('choose:duration','wait','duration','btn icon',!!s.job),'','dual-view');
+}
+function blePage() {
+  return frame(t('ble'), field('duration')+bluetooth().map(d=>row('beacon:'+d.index,d.name,d.address,signal(d)+'',bars(signal(d)))).join('')+
+    (!s.ble ? empty() : '') + row('readBle','bleResults'),
+    taskButton('bleScan','scan') + actionIcon('bleCsv','save','export','btn icon',!s.ble));
+}
+function networkList(id) {
+  const records = id === 'wifiStations' ? (s.clients ? networks().flatMap(d=>Array.from({length:d.clients},(_,i)=>[clientId(d.index,i),d.name])) : [])
+    : id === 'wifiProbes' ? accessPoints.slice(0,s.probes).map(d=>[d.name,d.band+' GHz'])
+    : id === 'lanList' ? s.hosts : s.remote.map((name,i)=>[name,'RID-'+pad(i+1)]);
+  return frame(t(id), records.map(([name,value])=>`<p class="row"><span>${esc(name)}<small>${esc(value)}</small></span></p>`).join('') || empty(),btn('back','back'));
+}
+
+function plotChart(motion) {
+  const series = motion ? s.motionSeries : s.signalSeries;
+  const data = series || [];
+  const offset = motion ? 0 : 100;
+  const x = i => 2 + i*202/Math.max(data.length-1,24);
+  const y = value => 67 - (value+offset)*.63;
+  const cursor = data.findIndex(d=>d.elapsed===s.sampleIndex);
+  const point = data[cursor] || data.at(-1);
+  const value = point?.value;
+  const path = data.map((d,i) => d.value===null ? '' : `${data[i-1]?.value==null?'M':'L'}${x(i)} ${y(d.value)}`).join('');
+  const tone = motion ? 'purple' : 'green';
+  const status = motion ? s.motionStatus : 'strength';
+  return `<div class="panel"><div class="spread"><div><small>${t(status)}</small><strong class="big">${value??'—'}</strong> ${motion?'/ 100':'dBm'}</div>
+    <div>${motion?'<small>5 Hz</small>':''}<small>${point?elapsedText(point.elapsed):'00:00'}</small></div></div>
+    <svg data-do="sample" class="chart" role="img" aria-label="${t(motion?'score':'strength')}" viewBox="0 0 206 70" preserveAspectRatio="none">
+    <path d="M0 4h206M0 35h206M0 67h206" stroke="var(--line)"/>
+    <path d="${path}" stroke="var(--${tone})" fill="none" stroke-linejoin="round" stroke-width="2"/>
+    ${cursor>=0?`<path d="M${x(cursor)} 0v70" stroke="var(--gray)" stroke-dasharray="3 3"/>`:''}
+    ${value!=null?`<circle cx="${x(cursor>=0?cursor:data.length-1)}" cy="${y(value)}" r="3" fill="var(--white)"/>`:''}</svg></div>`;
+}
+function chartPage(motion) {
+  const id = motion ? 'motionStart' : 'signalFindWifi';
+  const running = active(id);
+  const history = motion ? s.motionSeries : s.signalSeries;
+  const setup = [];
+  if (!motion && !history && networks()[s.target]) {
+    const dbm = signal(networks()[s.target]);
+    setup.push(`<div class="panel"><div class="spread"><span>${t('strength')}</span><b class="green">${dbm} dBm</b></div>
+      <div class="meter">${Array.from({length:20},(_,i)=>`<i class="${dbm > -100+i*4?'on':''}" style="height:${10+i*1.35}px"></i>`).join('')}</div></div>`);
+  }
+  if (!running) {
+    if (motion) {
+      setup.push(field('motionMode'),field('motionTarget'));
+      if (['manual','join'].includes(s.motionTarget)) {
+        const manual = s.motionTarget==='manual', test = s.motionMode==='selftest';
+        setup.push(entry('motionName',manual&&!test?'named':'ssid'));
+        if (manual && test) setup.push(entry('motionAddress','BSSID'));
+        if (manual) setup.push(field('motionChannel'));
+        else setup.push(entry('secret','secret'));
+      }
+      setup.push(btn('scanNear','scanNear'),note(t('selfHint')));
+    } else setup.push(field('target'),btn('scanNear','scanNear'));
+  }
+  const elapsed = running ? s.job.elapsed-s.job.calibration : 0;
+  const visual = history?.length ? group(
+    note((motion?s.motionLabel:s.trackLabel)+' · '+(motion && running && elapsed<30 ? Math.round(elapsed/30*100)+'%' : t(running?'live':'last'))),plotChart(motion),
+    motion && running && elapsed<30 ? `<div class="track"><i style="width:${100*elapsed/30}%"></i></div>` : '',
+    motion && running ? check('movement','move') : ''
+  ) : '';
+  return frame(t(motion?'motion':'signal'), group(visual,...setup,
+    motion ? btn('motionStatus','motionStatus') : ''),
+    taskButton(id,motion?'sense':'find')+(running&&motion?btn('calibrate','calibrate'):''),'','chart-box');
+}
+
+function lanPage() {
+  const scanning = active('lanArp') || active('lanPing');
+  return frame(t('lan'),group(
+    `<div class="panel">${esc(s.wifiName||t('offline'))}<small class="green">${s.wifiName?'192.0.2.10 · '+t('connected'):''}</small>
+    ${s.wifiName?readout('gateway','192.0.2.1')+readout('mask','255.255.255.0'):''}</div>`,
+    check('consent','consent'),pair(btn('check','check'),btn('disconnect','disconnect','',!s.wifiName)),
+    `<div>${groups.lan.slice(0,-1).map(id=>row('go:'+id,id)).join('')}</div>`
+  ),scanning ? taskButton(s.job.id)+btn('go:lanList','hosts') : btn('go:lanJoinPassword','saveJoin','primary')+btn('go:lanList','hosts'));
+}
+function gpsPage() {
+  const data = gpsData();
+  if (active('gpsNmea')) return frame('GPS · NMEA',group(note(data.nmea),readout('sat',data.sat),
+    readout('accuracy',data.accuracy)),taskButton('gpsNmea'));
+  if (active('gpsLive')) return frame(t('gps'),group(readout('fix',data.fix),readout('sat',data.sat),
+    ...['lat','lon','alt','accuracy'].map(key=>readout(key,data[key]))),taskButton('gpsLive'));
+  return frame(t('gps'),group(
+    field('gpsState'),pair(metric('fix',data.fix),metric('sat',data.sat,'blue')),
+    gpsFix() ? ['lat','lon','alt','accuracy','date'].map(k=>readout(k,data[k])).join('') : '',
+    field('gpsField'),btn('gpsRead','gpsRead')
+  ), btn('start:gpsLive','live','primary')+btn('start:gpsNmea','NMEA'));
+}
+function capturePage() {
+  const file = s.captureData;
+  return frame(t('capture'), group(
+    file ? `<div class="panel">${esc(file.name)}<small>${t(file.mode)}</small>${readout('packets',file.count)}
+    ${readout('PCAP',((file.count*80+24)/1024).toFixed(1)+' KiB')}</div>` : '',
+    active('capture')?'':group(field('target'),field('packetMode'),field('duration'),btn('scanNear','scanNear')),
+    note(t('demoFile'))
+  ),taskButton('capture','captureStart') + btn('pcap','download','',!file?.count||active('capture')));
+}
+function devicePage(id) {
+  if (id === 'deviceSettings') return frame(t(id),group(field('speed'),readout('channel',s.channel),
+    readout('hop',t(s.hop)),readout('screen','240 × 296'),readout('storage',t('local')),btn('go:radioControl','radioControl')),
+    btn('language','language','primary'));
+  return frame(t('device'),group(
+    `<div class="panel"><div class="spread">XIAO ESP32-C5 <b class="green">86%</b></div><small>${t('demo')} · ${s.linked?t('connected'):t('offline')}</small></div>`,
+    s.job?row('resume','task',jobName(s.job.id),jobTime()):readout('task',t('idle')),
+    pair(btn('choose:speed',t('speed')+' '+s.speed+'×'),btn('language',language?'English':labels.languageName[1])),
+    readout('firmware','C5 · '+t('version')),readout('gps',t(s.gpsState)),readout('networkCount',s.wifi),
+    readout('Wi-Fi',s.wifiName||t('offline')),readout('BLE',s.ble),btn('go:deviceSettings','deviceSettings'),
+    btn('link',s.linked?'disconnect':'connect'),note(t('simulated'))
+  ),s.job?btn('stop','stopTask','danger'):btn('go:deviceControl','deviceControl','primary'));
+}
+function monitorPage(id) {
+  if (id === 'logSettings') return frame(t('settings'),group(
+    field('filter'),check('auto','auto'),pair(btn('smaller','A−'),note(s.font+' px'),btn('larger','A+')),
+    btn('logSave','logSave'),btn('logClear','logClear','danger'),btn('history','history')
+  ),btn('back','done','primary'));
+  const lines = s.logs.filter(line=>s.filter==='messages'||s.filter===line.type);
+  const html = lines.map(line=>`<div class="${line.type}">${line.type==='sent'?'› ':''}${esc(line.text)}</div>`).join('');
+  return frame(t('console'),`<div style="font-size:${s.font}px">${html||empty()}</div>`,
+    actionIcon('history','history','history','btn icon')+btn('edit:command:input','input','primary')+
+    (s.job?actionIcon('stop','stop','stopTask','btn icon danger'):''),
+    actionIcon('go:logSettings','more','settings'),'log');
+}
+function directory(id) {
+  const list = id === 'tools' ? allTools : groups[id];
+  return frame(t(id),list.map((key,i) => {
+    const prefix = tiles.some(([k])=>k===key)?tileIcon(key,20):'';
+    const section = id!=='tools'?'':i===0?caption('basic'):i===6?caption('advanced'):i===14?caption('device'):'';
+    return section + row('go:'+key,key,'','',prefix);
+  }).join(''),s.job ? btn('stop','stopTask','danger'):'');
+}
+function operationPage(id) {
+  let items = [], actions = '';
+  if (timedIds.includes(id)) {
+    const running = active(id);
+    if (running) items.push(pair(metric('running',jobTime()),metric('records',id.startsWith('lan')?s.hosts.length:s.events[id]?.length||0,'blue')));
+    if (!running && id==='detectBluetooth') items.push(field('bleType'));
+    if (!running) items.push(field('duration'));
+    if (id.startsWith('lan')) {
+      items.push(check('consent','consent'), row('go:lanList','lanList','',String(s.hosts.length)),...s.hosts.map(([name,ip])=>readout(name,ip)));
+    } else {
+      if (id==='packetcount') items.push(note(t('picked')+' · '+(s.selected.map(i=>accessPoints[i].name).join(', ')||t('all'))));
+      if (id==='remoteIdScan') items.push(row('go:remoteIdList','remoteIdList'));
+      if (id==='wifiApScan'||id==='wifiScan') items.push(row('go:wifi','reveal','',String(s.wifi)));
+      items.push(...(s.events[id]||[]).map(note));
+    }
+    actions = taskButton(id,id.startsWith('lan')?'scan':'observe');
+  } else {
+    switch(id) {
+      case 'wifiInfo': case 'wifiSelect':
+        items.push(field('target'),btn('scanNear','scanNear'));
+        if (networks()[s.target]) items.push(readout('address',accessPoints[s.target].address),readout('picked',t(s.selected.includes(+s.target)?'enabled':'disabled')));
+        actions = id==='wifiInfo'?btn('detail:'+s.target,'details','primary',!networks()[s.target]):
+          btn('select:'+s.target,s.selected.includes(+s.target)?'unpick':'pick','primary',!networks()[s.target]);
+        break;
+      case 'wifiClear': items.push(field('deviceList')); actions=btn('clearResults','clear','danger'); break;
+      case 'channelRead': items.push(metric('channel',s.channel),readout('hop',t(s.hop)));actions=btn('channelRead','read','primary'); break;
+      case 'channelSet': case 'channelHop': items.push(field(id==='channelSet'?'channel':'hop'));actions=btn('applyRadio','apply','primary'); break;
+      case 'lanJoinPassword':
+        items.push(field('joinTarget'),entry('joinName','ssid'),entry('secret','secret'),check('consent','consent'));
+        actions=btn('join','saveJoin','primary'); break;
+      case 'lanJoin': items.push(field('savedIndex'),check('consent','consent'));actions=btn('savedJoin','join','primary'); break;
+    }
+  }
+  const title = {lanArp:'arpTitle',lanPing:'pingTitle'}[id] || id;
+  return frame(t(title),group(...items),actions);
+}
+function drawView(id) {
+  switch(id) {
+    case 'home': return homeView();
+    case 'tools': case 'wifiBasic': case 'radioControl': case 'wifiLists': case 'deviceControl': case 'detectors': return directory(id);
+    case 'wifi': case 'wifiOptions': case 'details': return wifiPage(id);
+    case 'dual': return dualPage();
+    case 'ble': return blePage();
+    case 'wifiStations': case 'wifiProbes': case 'lanList': case 'remoteIdList': return networkList(id);
+    case 'motion': case 'signal': return chartPage(id==='motion');
+    case 'map': case 'mapSetup': case 'mapHistory': case 'plot': return mapPage(id);
+    case 'capture': return capturePage();
+    case 'gps': return gpsPage();
+    case 'lan': return lanPage();
+    case 'device': case 'deviceSettings': return devicePage(id);
+    case 'console': case 'logSettings': return monitorPage(id);
+    default: return operationPage(id);
+  }
+}
+
+let dummyLength = 0, pointer = null, zoom = 1, fitZoom = true, toastTimer;
+let pending, editor, shift = false, symbols = false;
+const params = new URLSearchParams(location.search);
+function notify(message) {
+  const toast = $('#toast');
+  toast.textContent = message;
+  toast.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => toast.hidden = true, 1700);
+}
+function scale(next) {
+  const native = params.has('screen') || (innerWidth<=280 && innerHeight<=350);
+  document.body.classList.toggle('native',native);
+  const max = Math.min(2.5,Math.floor((innerWidth-28)/276*20)/20);
+  if (next !== undefined) fitZoom = next === 'fit';
+  const desired = fitZoom ? Math.min(2, Math.floor((innerHeight-276)/352*20)/20) : Number(next || zoom);
+  zoom = native ? 1 : Math.min(max, Math.max(.75, desired));
+  document.documentElement.style.setProperty('--zoom',zoom);
+  $('.dock').innerHTML = actionIcon('back','back','back','',route()==='home'&&!sheet.open) + actionIcon('home','home','home') +
+    '<i></i>'+actionIcon('less','minus','less','',zoom<=.75)+
+    `<button class="scale" data-do="actual" title="${t('actual')}">${Math.round(zoom*100)}%</button>` +
+    actionIcon('more','plus','more','',zoom>=max)+'<i></i>'+actionIcon('fit','fit','fit');
+}
+function chromeLabels() {
+  document.documentElement.lang = language ? 'zh-CN' : 'en';
+  document.title = 'XIAO ESP32-C5 · ' + t('preview');
+  document.querySelectorAll('[data-label]').forEach(el=>el.textContent=t(el.dataset.label));
+  $('#language').innerHTML = icon('language',17)+(language?'EN':labels.languageName[1]);
+  $('#reset').innerHTML = icon('reset',16)+'<span>'+t('reset')+'</span>';
+  $('#reset').setAttribute('aria-label',t('reset'));
+  $('.side').setAttribute('aria-label',t('home'));
+  $('#dimensions').innerHTML = icon('screen',16)+'2.01″ &nbsp;·&nbsp; 240 × 296 px';
+  $('#guide').innerHTML = icon('swipe',18)+t('guide');
+  scale();
+}
+function render(arrive = false) {
+  const current = stack.at(-1);
+  if (!arrive) current.top = $('#view .scroll')?.scrollTop || 0;
+  const focus = view.contains(document.activeElement) ? document.activeElement.dataset.do : null;
+  view.innerHTML = drawView(current.id);
+  const scroll = $('#view .scroll');
+  if (scroll) scroll.scrollTop = route()==='console' && s.auto ? scroll.scrollHeight : current.top;
+  if (arrive) {
+    view.classList.remove('arrive');
+    void view.offsetWidth;
+    view.classList.add('arrive');
+    scale();
+  } else if (focus) {
+    [...view.querySelectorAll('button')].find(b => b.dataset.do===focus)?.focus({preventScroll:true});
+  }
+  plotMap();
+  addScrollMark(view);
+}
+function addScrollMark(container) {
+  const scroll=container.querySelector('.scroll');
+  if (!scroll || scroll.scrollHeight<=scroll.clientHeight+2) return;
+  const mark=document.createElement('i');
+  mark.className='scroll-mark';
+  const size = Math.max(16,scroll.clientHeight ** 2 / scroll.scrollHeight);
+  mark.style.height=size+'px';
+  function sync() {
+    const y=scroll.offsetTop+(scroll.clientHeight-size)*scroll.scrollTop/(scroll.scrollHeight-scroll.clientHeight);
+    mark.style.transform='translateY('+y+'px)';
+  }
+  container.append(mark);
+  scroll.addEventListener('scroll',sync,{passive:true});
+  sync();
+}
+function closeSheet() {
+  if (sheet.open) sheet.close();
+  sheet.replaceChildren();
+  editor = null;
+  pending = null;
+  view.inert = false;
+  scale();
+}
+function back() {
+  if (sheet.open) return closeSheet();
+  if (stack.length>1) {
+    const id = stack.pop().id;
+    if (id==='channelSet'||id==='channelHop') restoreRadio();
+    dummyLength = 0;
+    render(true);
+  }
+}
+function home() {
+  closeSheet();
+  restoreRadio();
+  dummyLength=0;
+  if (route()==='home') s.page=0;
+  stack=[{id:'home',top:0}];
+  render(true);
+}
+let radioOriginal;
+function restoreRadio() {
+  if (radioOriginal) Object.assign(s,radioOriginal);
+  radioOriginal = null;
+}
+function go(id) {
+  if (id==='stopTask') return stopTask();
+  if (id==='resync') {
+    s.linked=true; log(t('connected')); render(); return notify(t('connected'));
+  }
+  if (id==='wifiResults') { refreshWifi(); s.search=''; s.band='all'; id='wifi'; }
+  if (id==='deviceInfo') id='device';
+  if (id==='mapSetup' && exampleMode()) setOption('mapMode','survey');
+  if (id==='plot') s.mapZoom=1;
+  if (id==='channelSet'||id==='channelHop') {
+    if (busy()) return;
+    radioOriginal = {channel:s.channel,hop:s.hop};
+  }
+  stack.at(-1).top=$('#view .scroll')?.scrollTop || 0;
+  if (route()!==id) stack.push({id,top:0});
+  render(true);
+}
+function dialog(title, html, actions = '') {
+  view.inert = true;
+  sheet.innerHTML = heading(title,actionIcon('home','home','home'))+`<div class="scroll">${html}</div>`+foot(actions);
+  if (!sheet.open) sheet.show();
+  sheet.setAttribute('aria-label',title);
+  addScrollMark(sheet);
+  scale();
+}
+function confirmAction(key, fn) {
+  pending = fn;
+  dialog(t('confirm'),note(t(key)),btn('back','cancel')+btn('confirm','ok','danger'));
+}
+function info(title, html) {
+  dialog(t(title),html,btn('back','ok','primary'));
+}
+function choose(key) {
+  if ((key==='speed' || key==='gpsState' || key==='hop' || key==='channel' || key==='duration' ||
+    (key==='target' && (active('capture')||active('signalFindWifi')))) && busy()) return;
+  const items = choices(key).map(([id,label]) => row('set:'+key+':'+id,label,'',id===currentValue(key)?'✓':''));
+  dialog(t(fieldLabels[key]),items.join('')||empty());
+  const current = [...sheet.querySelectorAll('.row')].find(b=>b.querySelector('b'));
+  if (current) sheet.querySelector('.scroll').scrollTop = Math.max(0,current.offsetTop-114);
+}
+function setOption(key, value) {
+  if (sheet.open) closeSheet();
+  if (key==='mapMode' && value==='example' && active('listen')) stopTask();
+  if (key==='duration') s.durations[durationId()] = value;
+  else s[key]=value;
+
+  if (key==='motionMode' && value==='selftest' && ['current','join'].includes(s.motionTarget)) s.motionTarget='0';
+  if (key==='joinTarget') s.joinName='';
+  if (key==='radio') s.mapTarget='0';
+  if (key==='position') setPosition(value==='geo'?{x:113.93,y:22.55}:{x:0,y:0});
+  if (['mapMode','radio','mapTarget','position'].includes(key)) {
+    s.marker=exampleMode()?5:historyPoints().length-1;
+    if (!exampleMode() && s.marker>=0) setPosition(historyPoints()[s.marker]);
+  }
+  render();
+}
+function inputSheet(key,label) {
+  editor={key,label};
+  symbols=['x','y','motionAddress'].includes(key);
+  shift=false;
+  const value = key==='secret'?'':s[key];
+  sheet.innerHTML = heading(t(label),actionIcon('accept','check','ok'))+
+    `<input class="editor" type="${key==='secret'?'password':'text'}" aria-label="${t(label)}" autocomplete="off" inputmode="none" spellcheck="false" maxlength="${key==='command'?120:64}"><div class="keyboard"></div>`;
+  view.inert=true;
+  if (!sheet.open) sheet.show();
+  sheet.setAttribute('aria-label',t(label));
+  keys();
+  const input=$('.editor');
+  input.value=value || '';
+  input.focus({preventScroll:true});
+  input.select();
+  scale();
+}
+function keys() {
+  const key = (name, text, cls='')=>`<button class="${cls}" data-key="${esc(name)}">${text}</button>`;
+  const rows = symbols ? ['1234567890','-/:;()$&@','.,?!#_+'] : ['qwertyuiop','asdfghjkl','zxcvbnm'];
+  const html = rows.map((letters,i)=>{
+    const buttons = [...(shift ? letters.toUpperCase() : letters)].map(c=>key(c,esc(c))).join('');
+    return '<div>'+(i===2?key('shift',symbols?'ABC':icon('up'), 'wide'):'')+buttons+
+      (i===2?key('erase',icon('erase'),'wide'):'')+'</div>';
+  });
+  $('.keyboard').innerHTML=html.join('')+'<div>'+key('symbols',symbols?'ABC':'123','wide')+
+    key(' ',t('space'),'space')+key('accept',t(editor.key==='command'?'send':'ok'),'wide enter')+'</div>';
+}
+function press(key) {
+  const input=$('.editor');
+  if (!input) return;
+  if (key==='accept') return accept();
+  if (key==='shift') { if (symbols) symbols=false; else shift=!shift; return keys(); }
+  if (key==='symbols') { symbols=!symbols; return keys(); }
+  let start=input.selectionStart;
+  if (key==='erase' && start===input.selectionEnd) start=Math.max(0,start-1);
+  if (input.value.length < input.maxLength || key==='erase' || input.selectionEnd>start)
+    input.setRangeText(key==='erase'?'':key,start,input.selectionEnd,'end');
+  input.focus({preventScroll:true});
+}
+function accept() {
+  if (!editor) return;
+  const {key}=editor, text=$('.editor').value.trim();
+  if (['x','y'].includes(key)) {
+    if (!validCoordinate(key,text)) return notify(t('invalid'));
+    s.marker=-1;
+  }
+  if (key==='secret') dummyLength=text.length;
+  else if (key!=='command') s[key]=text;
+  closeSheet();
+  if (key==='command') return manual(text);
+  render();
+  if (key==='search') $('#view .scroll').scrollTop=0;
+}
+function refreshWifi() {
+  if (needLink() || busy()) return;
+  s.tick++;
+  log(t('wifiResults') + ' · ' + s.wifi);
+  render();notify(t('readDone'));
+}
+function selectTarget(index) {
+  if (busy() || needLink()) return;
+  if (s.selected.includes(index)) s.selected=s.selected.filter(i=>i!==index);
+  else s.selected.push(index);
+  log(t('picked')+' · '+s.selected.length);
+  render();notify(t(s.selected.includes(index)?'picked':'unpick'));
+}
+function join(saved) {
+  if (needLink()||busy()) return;
+  if (!s.consent) return notify(t('needConsent'));
+  const name=saved?s.savedWifi[s.savedIndex]:s.joinName.trim()||networks()[s.joinTarget]?.name;
+  if (!name || new TextEncoder().encode(name).length>32) return notify(t('invalid'));
+  s.wifiName=name;
+  s.savedWifi=[name,...s.savedWifi.filter(n=>n!==name)].slice(0,5);
+  s.savedIndex='0';
+  s.hosts=[];
+  log(t('connected')+' · '+name);
+  back();notify(t('connected'));
+}
+function calibrate() {
+  if (!active('motionStart')) return notify(t('noTask'));
+  s.job.calibration=s.job.elapsed;
+  s.timeline.length=0;
+  s.motionStatus='calibrating';
+  log(t('calibrating'));
+  render();notify(t('calibrating'));
+}
+function manual(command) {
+  if (!command || needLink()) return;
+  const args = {
+    wifiInfo:'target',wifiSelect:'target',channelSet:'channel',channelHop:'hop',signalFindWifi:'target',
+    detectBluetooth:'bleType',gpsRead:'gpsField',motionStart:'motionTarget',
+  };
+  const valid = Object.entries(aliases).find(([id,prefix])=>{
+    if (!args[id]) return command===prefix;
+    if (!command.startsWith(prefix+' ')) return false;
+    const arg=command.slice(prefix.length+1);
+    return choices(args[id]).some(([key])=>key.toLowerCase()===arg.toLowerCase());
+  });
+  if (!valid) return notify(t('unsupported'));
+  const [id,prefix]=valid;
+  if (s.job && !['stopTask','motionStatus','motionRecalibrate','lanStop','dualStop'].includes(id)) return notify(t('busy'));
+  if (args[id]) {
+    const arg=command.slice(prefix.length+1).toLowerCase();
+    s[args[id]]=choices(args[id]).find(([key])=>key.toLowerCase()===arg)[0];
+  }
+  s.history.push(command);
+  if (s.history.length>100) s.history.shift();
+  s.cursor=s.history.length;
+  log(command,'sent');
+  if (taskIds.includes(id)) return startTask(id,({signalFindWifi:'signal',motionStart:'motion',gpsLive:'gps',gpsNmea:'gps',bleScan:'ble'})[id]||id);
+  if (id.endsWith('Stop')||id==='stopTask') return stopTask();
+  if (id==='motionRecalibrate') return calibrate();
+  if (id==='wifiSelect') return selectTarget(+s.target);
+  const response = {
+    channelRead:s.channel,channelSet:s.channel,channelHop:t(s.hop),deviceInfo:'XIAO ESP32-C5',
+    deviceSettings:'CH '+s.channel+' · '+t(s.hop),wifiResults:networks().map(d=>d.name).join(', '),
+    wifiInfo:networks()[s.target]?.address, wifiStations:s.clients ? networks().reduce((n,d)=>n+d.clients,0) : 0,
+    wifiProbes:s.probes,lanList:s.hosts.map(d=>d[0]).join(', '),motionStatus:t(s.motionStatus),
+    gpsRead:gpsFix()?gpsData()[s.gpsField]:t(s.gpsState),remoteIdList:s.remote.join(', '),bleResults:bluetooth().map(d=>d.name).join(', '),
+  }[id];
+  log(String(response??t('done'))||t('empty'));
+  render();
+}
+
+function act(action, event) {
+  const [name,key,value]=action.split(':');
+  $('#toast').hidden=true;
+  switch (name) {
+    case 'go': return go(key);
+    case 'back': return back();
+    case 'home': return home();
+    case 'page': s.page=+key; return render(true);
+    case 'fit': return scale('fit');
+    case 'less': return scale(zoom-.25);
+    case 'more': return scale(zoom+.25);
+    case 'actual': return scale(1);
+    case 'language': closeSheet(); language=1-language; store('language',language); chromeLabels(); render(); return;
+    case 'reset': return confirmAction('resetAsk',()=>{
+      s=initialState(); radioOriginal=null; log(t('demo'),'system'); home(); scale('fit');
+    });
+    case 'confirm': { const fn=pending; closeSheet(); return fn(); }
+    case 'edit': return inputSheet(key,value);
+    case 'accept': return accept();
+    case 'choose': return choose(key);
+    case 'set': return setOption(key,value);
+    case 'toggle': s[key]=!s[key]; break;
+    case 'resume': if (s.job) return go(s.job.page); return;
+    case 'start':
+      if (key==='listen' && exampleMode()) setOption('mapMode','survey');
+      return startTask(key);
+    case 'stop': return stopTask();
+    case 'band': s.band=key; s.search=''; return go('wifi');
+    case 'refreshWifi': return refreshWifi();
+    case 'scanNear':
+      if (busy()||needLink()) return;
+      go('wifi'); return startTask('wifiScan');
+    case 'wifiCsv': return csv('wifi',[['SSID','address','GHz','channel','dBm','security','stations','selected'],
+      ...filtered().map(d=>[d.name,d.address,d.band,d.channel,signal(d),d.security,s.clients?d.clients:0,s.selected.includes(d.index)])]);
+    case 'detail': s.detail=+key; return go('details');
+    case 'select': return selectTarget(+key);
+    case 'track': if (busy()) return; s.target=key; go('signal'); return startTask('signalFindWifi');
+    case 'clearResults':
+      if (busy()||needLink()) return;
+      return confirmAction('clearAsk',()=>{
+        s.clients=false;
+        if (s.deviceList==='apClients') {s.wifi=0; s.selected=[]; s.target='0'; s.motionTarget='0';}
+        log(t('removed'));back();notify(t('removed'));
+      });
+    case 'applyRadio':
+      if (needLink()||busy()) return;
+      radioOriginal=null; log('CH '+s.channel+' · '+t(s.hop));back();notify(t('saved'));return;
+    case 'channelRead': log('CH '+s.channel); return notify('CH '+s.channel);
+    case 'baseline': s.baseline=networks().map(d=>signal(d)); notify(t('saved')); break;
+    case 'removeBase': s.baseline=null; notify(t('removed')); break;
+    case 'readBle': if (needLink()||busy()) return; s.tick++; log(t('bleResults')); notify(t('readDone')); break;
+    case 'beacon': {
+      const d=beacons[key];
+      return info(d.name,readout('address',d.address)+readout('bleType',d.type)+readout('strength',signal(d)+' dBm'));
+    }
+    case 'bleCsv': return csv('bluetooth',[['name','address','type','dBm'],...bluetooth().map(d=>[d.name,d.address,d.type,signal(d)])]);
+    case 'sample': {
+      const el=$('.chart');
+      const rect=el.getBoundingClientRect();
+      const points=route()==='motion'?s.motionSeries:s.signalSeries;
+      const i = Math.round(((event.clientX-rect.left)/rect.width *206-2)*Math.max(points.length-1,24)/202);
+      s.sampleIndex=points[i]?.elapsed===s.sampleIndex?null:points[i]?.elapsed;
+      break;
+    }
+    case 'calibrate':return calibrate();
+    case 'motionStatus': return info('motion',readout('status',t(s.motionStatus))+readout('score',s.motionReading??'—')+readout('sampleRate',active('motionStart')?'5 Hz':'0 Hz'));
+    case 'check': log(t(s.wifiName?'connected':'offline')); return notify(t(s.wifiName?'connected':'offline'));
+    case 'disconnect': if (busy()) return; s.wifiName='';s.hosts=[];log(t('offline'));break;
+    case 'join': case 'savedJoin': return join(name==='savedJoin');
+    case 'gpsRead': {
+      const value=gpsData()[s.gpsField];
+      if (!gpsFix() && !['fix','sat'].includes(s.gpsField)) return notify(t('noGps'));
+      log(t(s.gpsField)+' · '+value);return info(s.gpsField,note(value));
+    }
+    case 'pcap': return sampleCapture();
+    case 'link': if (s.job) stopTask();s.linked=!s.linked;log(t(s.linked?'connected':'offline'),'system');break;
+    case 'logSave':return download('monitor.txt',s.logs.map(l=>l.text).join('\n'),'text/plain');
+    case 'logClear':s.logs=[];back();return;
+    case 'smaller': case 'larger': s.font=Math.max(10,Math.min(20,s.font+(name==='larger'?1:-1)));store('font',s.font);break;
+    case 'history':return dialog(t('history'),s.history.map((line,i)=>row('recall:'+i,line)).reverse().join('')||empty());
+    case 'recall': closeSheet();s.command=s.history[key];inputSheet('command','input');s.command='';return;
+    default: return mapAction(name,key,event);
+  }
+  render();
+}
+let ignoreClickUntil=0;
+document.addEventListener('click',event=>{
+  if (screenBox.contains(event.target) && event.detail && performance.now()<ignoreClickUntil) return;
+  const key=event.target.closest('[data-key]');
+  if (key) return press(key.dataset.key);
+  const target=event.target.closest('[data-do]');
+  if (target && !target.disabled) act(target.dataset.do,event);
+});
+screenBox.addEventListener('pointerdown',event=>{
+  ignoreClickUntil = 0;
+  if (!event.isPrimary || event.button!==0 || event.target.matches('input')) return;
+  const scroll=event.target.closest('.scroll');
+  pointer={x:event.clientX, y:event.clientY,scroll,top:scroll?.scrollTop,mouse:event.pointerType==='mouse'};
+});
+window.addEventListener('pointermove',event=>{
+  if (!pointer?.mouse || !pointer.scroll) return;
+  const distance=event.clientY-pointer.y;
+  if (Math.abs(distance)>6) pointer.scroll.scrollTop=pointer.top-distance/zoom;
+});
+window.addEventListener('pointercancel',()=>pointer=null);
+window.addEventListener('pointerup',event=>{
+  if (!pointer) return;
+  const dx=(event.clientX-pointer.x)/zoom, dy=(event.clientY-pointer.y)/zoom;
+  pointer=null;
+  if (Math.max(Math.abs(dx),Math.abs(dy))>10) ignoreClickUntil=performance.now()+250;
+  if (Math.abs(dx)<32 || Math.abs(dx)<Math.abs(dy)*1.3) return;
+  if (route()==='home'&&!sheet.open) act('page:'+(1-s.page));
+  else if (dx>0) back();
+});
+window.addEventListener('keydown',event=>{
+  if (event.key==='Escape') {event.preventDefault();return back();}
+  if (event.isComposing) return;
+  if (editor) {
+    if (event.key==='Enter') {event.preventDefault();accept();return;}
+    if (editor.key==='command' && ['ArrowDown','ArrowUp'].includes(event.key)) {
+      event.preventDefault();
+      s.cursor=Math.max(0,Math.min(s.history.length,s.cursor+(event.key==='ArrowDown'?1:-1)));
+      $('.editor').value=s.history[s.cursor]||'';
+    }
+    return;
+  }
+  if ((event.ctrlKey||event.metaKey) && event.code==='Backquote') {
+    event.preventDefault();closeSheet();go('console');inputSheet('command','input');return;
+  }
+  if (sheet.open) return;
+  if (route()==='home' && ['ArrowLeft','ArrowRight'].includes(event.key)) act('page:'+(1-s.page));
+  else if (event.key==='ArrowLeft') back();
+  if (event.key==='Home') home();
+});
+window.addEventListener('resize',()=>scale());
+log(t('demo'),'system');
+log('XIAO ESP32-C5 · 240 × 296');
+chromeLabels();
+render();
+setInterval(updateJob,150);
+setInterval(()=>{ if ($('.time')) $('.time').textContent=time(); },10000);
+</script>
+</body>
+</html>
