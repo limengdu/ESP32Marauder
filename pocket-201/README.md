@@ -1,0 +1,33 @@
+# XIAO ESP32-C5 · 2.01-inch touch preview
+
+The XIAO drives a 240 × 296 ST7789 and returns CST816D touch events over USB. The Mac runs the [bilingual simulator](../xiao-console/pocket/index.html) in an offline Chromium window. The screen follows the dedicated simulator session. Network readings, captures, GPS positions and battery values are samples.
+
+## Run on macOS
+
+Connect the display board with a USB data cable and double-click [preview.command](preview.command). In a terminal, run `./preview.command` in this directory. To select one of several connected boards, pass the serial port as an argument. Keep this process running while using the display. Press Control+C in its terminal to close it. The USB icon on the screen indicates that the device is waiting for the simulator. Reconnecting to the same port restores the session.
+
+The host uses Node.js with `node:zlib.crc32`, the existing Playwright and Chromium cache, and pySerial from the ESP-IDF Python environment. The launcher checks the active environment and local ESP-IDF 6.1 environments. The browser opens the bundled file directly.
+
+- Swipe to change launcher pages and swipe right to return. Scroll within longer lists. Tap **All tools** to open the full directory.
+- Swipe left on the first page and select **Device** to switch language or change the clock speed. The default simulation speed is 5×.
+- Language, font size and saved map points are local to this simulator in `.local/preferences.json`. Exported sample files go to `exports/`.
+- The screen link accepts RGB565 frame changes. The device checks each reconstructed frame against its CRC32 before writing the changed rows to the LCD. It requests a full frame if a check fails. The host accepts touch coordinates inside the display area.
+
+## Hardware
+
+| TK020F1131_PB | XIAO ESP32-C5 |
+| --- | --- |
+| MOSI | D10 |
+| DC | D0 |
+| SCK | D8 |
+| CS | D1 |
+| SDA | D4 |
+| SCL | D5 |
+| 3V3 | 3V3 |
+| GND | GND |
+
+## Build and verify
+
+From this directory, activate the local ESP-IDF environment with `get_idf` and verify `idf.py --version`. The verified target is ESP32-C5, ESP-IDF 6.1.1, 8 MB flash and 8 MB PSRAM. Run `python build.py` to stage the C sources in a temporary directory, then run `idf.py -p PORT flash` from the printed build directory. Flashing replaces the installed application. The USB serial port is shared by the flasher and the preview process. Close the running preview before flashing or testing.
+
+Run `node host/test_frame.cjs` to test the transport encoder against the device decoder with the host C compiler. Run `./preview.command PORT --test` for the hardware transfer test. It sends scripted menu gestures in an isolated preview session, verifies acknowledgements for nine frames, checks both language layouts and exits. Finger input and physical panel appearance are checked separately on the display.
