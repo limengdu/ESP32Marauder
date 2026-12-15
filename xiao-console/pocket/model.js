@@ -35,7 +35,7 @@ const allTools = ['wifi','wifiBasic','wifiLists','radioControl','ble','deviceCon
 
 function initialState() {
   return {
-    page:0, linked:true, tick:0, speed:'5', job:null, logs:[], history:[], cursor:0,
+    page:0, linked:true, tick:0, speed:'1', job:null, logs:[], history:[], cursor:0,
     filter:'messages', auto:true, font:readStore('font',12), command:'',
     wifi:8, clients:true, probes:3, ble:4, selected:[], channel:'36', hop:'enabled', deviceList:'apClients',
     band:'all', sort:'strongest', search:'', target:'0', detail:0, events:{}, remote:[],
@@ -58,7 +58,12 @@ const signal = (item, tick = s.tick) => item.base + Math.round(4 * Math.sin(tick
 const seconds = id => s.durations[id] ?? '30';
 const durationText = value => Number(value) ? value + ' ' + t('seconds') : t('forever');
 const elapsedText = n => pad(Math.floor(n / 60)) + ':' + pad(n % 60);
-const jobTime = () => !s.job ? '' : elapsedText(s.job.duration ? Math.max(0, s.job.duration - s.job.elapsed) : s.job.elapsed);
+function jobTime() {
+  if (!s.job) return '';
+  const {duration, elapsed, speed} = s.job;
+  const clock = elapsedText(duration ? Math.max(0, duration - elapsed) : elapsed);
+  return speed === 1 ? clock : clock + ' · ' + speed + '×';
+}
 const needLink = () => !s.linked && (notify(t('reconnect')), true);
 const busy = () => !!s.job && (notify(t('busy')), true);
 const gpsFix = () => s.gpsState === 'fixed';
@@ -92,7 +97,7 @@ function startTask(id, page = route()) {
     s.mapTarget = '0';
   }
   const duration = timedIds.includes(id) ? Number(seconds(id)) : id === 'motionStart' && s.motionMode === 'selftest' ? 60 : 0;
-  s.job = {id, page, duration, elapsed:0, start:performance.now(), hop:s.hop, calibration:0};
+  s.job = {id, page, duration, elapsed:0, speed:Number(s.speed), start:performance.now(), hop:s.hop, calibration:0};
   if (id === 'dualScan') s.hop = 'enabled';
   if (id === 'capture') s.captureData = {count:0, name:accessPoints[s.target].name, mode:s.packetMode, time:Date.now()};
   if (id.startsWith('lan')) s.hosts = [];
@@ -182,8 +187,8 @@ function stopTask(completed = false) {
 
 function updateJob() {
   if (!s.job) return;
-  const {start, elapsed, duration} = s.job;
-  const now = Math.floor((performance.now() - start) * Number(s.speed) / 1000);
+  const {start, elapsed, duration, speed} = s.job;
+  const now = Math.floor((performance.now() - start) * speed / 1000);
   const end = duration ? Math.min(duration, now) : now;
   if (end <= elapsed) return;
   for (let i = Math.max(elapsed + 1, end - 80); i <= end; i++) tickJob(i);

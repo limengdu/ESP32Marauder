@@ -22,7 +22,7 @@ Open [the standalone simulator](pocket/index.html) in a browser, or run the foll
 python3 -m http.server 8201 --bind 127.0.0.1 --directory xiao-console/pocket
 ```
 
-Swipe or drag across the launcher to switch pages. Tap **All tools** for the full directory. Scroll vertically within a tool, swipe right to return, or press the orange side key to go home. The keyboard also supports the arrow keys, Escape and Home. Tap the timer to reopen an active task. **Device** switches the language and simulation speed (1×, 5× or 10×).
+Swipe or drag across the launcher to switch pages. Tap **All tools** for the full directory. Scroll vertically within a tool, swipe right to return, or press the orange side key to go home. The keyboard also supports the arrow keys, Escape and Home. Tap the timer to reopen an active task. **Device** switches the language and simulation speed. Timers run in real time (1×) by default. The timer shows the multiplier when you select 5× or 10×.
 
 For the physical 2.01-inch touchscreen, use the [XIAO USB display bridge](../pocket-201/README.md). It reuses the standalone simulator in a dedicated offline browser session on the Mac.
 

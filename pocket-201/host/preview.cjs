@@ -11,7 +11,8 @@ const root = path.resolve(__dirname, '..');
 const preview = path.resolve(root, '../xiao-console/pocket/index.html');
 const local = path.join(root, '.local');
 const port = process.argv[2];
-const test = process.argv.includes('--test');
+const testClock = process.argv.includes('--test-clock');
+const test = testClock || process.argv.includes('--test');
 const stateFile = path.join(local, 'preferences.json');
 const preferences = ['pocket.language', 'pocket.font', 'pocket.measurements'];
 const log = (...args) => console.log(new Date().toISOString(), ...args);
@@ -198,6 +199,28 @@ async function run() {
         await input('U',...xy);
       }
       await check('.tile',true);
+      if (testClock) {
+        await tap('go:ble');
+        await check('[data-do="start:bleScan"]');
+        const start = performance.now();
+        await tap('start:bleScan');
+        const stop = page.locator('#view [data-do="stop"]');
+        if (!(await stop.innerText()).endsWith('00:30')) throw new Error('Expected a real-time 30 s timer');
+        while (await stop.count()) {
+          if (performance.now() - start > 33000) throw new Error('Timer exceeded 33 s');
+          await update();
+          await delay(20);
+        }
+        const elapsed = performance.now() - start;
+        if (pending) {
+          const limit = performance.now() + 2000;
+          while (pending && performance.now() < limit) await delay(15);
+        }
+        await check('[data-do="start:bleScan"]');
+        log('30 s timer completed in ms', Math.round(elapsed), 'LCD update confirmed in ms', Math.round(performance.now()-start));
+        if (elapsed < 30000 || elapsed > 31000) throw new Error('Timer drift exceeds tolerance');
+        return;
+      }
       await tap('go:map');
       await check('.map canvas');
       await tap('back');
