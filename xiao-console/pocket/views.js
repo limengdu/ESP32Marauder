@@ -73,9 +73,9 @@ function bars(value) {
 }
 function homeView() {
   const status = s.job ? `<button class="running${s.job.speed>1?' fast':''}" data-do="resume">${icon('wait',13)}${jobTime()}</button>` :
-    `${s.linked?icon('bt',14):t('offline')}${s.wifiName?bars(-40):''}`;
+    s.linked ? icon('bt',14)+(s.wifiName?bars(-40):'') : t('offlineShort');
   const tile = ([id,tone]) => `<button class="tile" style="--tone:var(--${tone});--tile-bg:var(--tile-${tone})" data-do="go:${id}">${tileIcon(id)}${t(id)}</button>`;
-  return `<div class="status"><span class="time">${time()}</span>${status}<span>86%</span><i class="charge"></i></div>
+  return `<div class="status"><span class="time">${time()}</span>${status}<span class="battery" title="${t('batVoltage')}"><span>BAT</span><b data-voltage>${voltageText()}</b></span></div>
     <div class="launcher">${tiles.slice(s.page*6,s.page*6+6).map(tile).join('')}</div>
     <div class="pager">${[0,1].map(i => `<button data-do="page:${i}" aria-label="${t('page')} ${i+1}" aria-current="${s.page===i}"></button>`).join('')}</div>`;
 }
@@ -222,9 +222,10 @@ function devicePage(id) {
     readout('hop',t(s.hop)),readout('screen','240 × 296'),readout('storage',t('local')),btn('go:radioControl','radioControl')),
     btn('language','language','primary'));
   return frame(t('device'),group(
-    `<div class="panel"><div class="spread">XIAO ESP32-C5 <b class="green">86%</b></div><small>${t('demo')} · ${s.linked?t('connected'):t('offline')}</small></div>`,
+    `<div class="panel"><b>XIAO ESP32-C5</b><div class="spread battery-detail"><span>${t('batVoltage')}</span><b data-voltage>${voltageText()}</b></div></div>`,
     s.job?row('resume','task',jobName(s.job.id),jobTime()):readout('task',t('idle')),
     pair(btn('choose:speed',t('speed')+' '+s.speed+'×'),btn('language',language?'English':labels.languageName[1])),
+    readout('demoLink',t(s.linked?'connected':'offline')),
     readout('firmware','C5 · '+t('version')),readout('gps',t(s.gpsState)),readout('networkCount',s.wifi),
     readout('Wi-Fi',s.wifiName||t('offline')),readout('BLE',s.ble),btn('go:deviceSettings','deviceSettings'),
     btn('link',s.linked?'disconnect':'connect'),note(t('simulated'))

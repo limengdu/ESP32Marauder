@@ -15,6 +15,8 @@ const t = key => Object.hasOwn(labels,key) ? labels[key][language] : key;
 const esc = value => String(value).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const pad = n => String(n).padStart(2, '0');
 const time = () => [new Date().getHours(), new Date().getMinutes()].map(pad).join(':');
+let batteryMv = null;
+const voltageText = () => batteryMv === null ? '—' : (batteryMv / 1000).toFixed(2)+' V';
 const accessPoints = [
   ['Studio', 36, -42, 3], ['Studio', 6, -49, 2], ['Workshop', 149, -55, 1],
   ['Lab Guest', 1, -61, 0], ['Workshop', 11, -64, 2], ['Meeting Room', 44, -66, 1],

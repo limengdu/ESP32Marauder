@@ -90,12 +90,13 @@ body:not(.native) #screen button:enabled:hover{filter:brightness(1.18)}
 .status,.heading,.actions,.row,.pair,.spread,.readout,.tabs{display:flex;align-items:center}
 .status{height:40px;flex:none;gap:6px;padding:8px 42px 0;font:650 12px system-ui;white-space:nowrap}
 .status .time{margin-right:auto}
-.status .charge{position:relative;width:19px;height:10px;border:1px solid #c5cbd2;border-radius:3px;margin-left:-3px}
-.charge:after{content:"";position:absolute;inset:1px 3px 1px 1px;border-radius:1px;background:var(--green)}
-.charge:before{content:"";position:absolute;left:100%;top:2px;height:4px;width:2px;background:var(--gray);border-radius:1px}
+.battery{display:inline-flex;align-items:baseline;gap:3px;font-size:11px}
+.battery>span{color:var(--gray);font-size:9px}
+.battery-detail{margin-top:3px;font-size:13px}
+.battery-detail b{color:var(--aqua);font-variant-numeric:tabular-nums}
 .status .running{font-size:11px;height:32px;color:var(--green);flex:1;gap:3px}
 .status:has(.running){gap:4px}
-.status .running.fast svg{display:none}
+.status .running.fast svg,.status .running.fast + .battery>span{display:none}
 .launcher{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));grid-template-rows:repeat(3,1fr);gap:6px;padding:0 8px;flex:1}
 .tile{
   --highlight:color-mix(in srgb,var(--tone) 14%,var(--tile-bg));

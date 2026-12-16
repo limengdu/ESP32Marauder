@@ -1,6 +1,12 @@
 let dummyLength = 0, pointer = null, zoom = 1, fitZoom = true, toastTimer;
 let pending, editor, shift = false, symbols = false;
 const params = new URLSearchParams(location.search);
+window.addEventListener('pocket-voltage',event=>{
+  const before = voltageText();
+  batteryMv = Number.isInteger(event.detail) ? event.detail : null;
+  const text = voltageText();
+  if (before !== text) view.querySelectorAll('[data-voltage]').forEach(node=>node.textContent=text);
+});
 function notify(message) {
   const toast = $('#toast');
   toast.textContent = message;

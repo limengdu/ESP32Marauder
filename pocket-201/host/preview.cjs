@@ -13,7 +13,8 @@ const local = path.join(root, '.local');
 const port = process.argv[2];
 const testClock = process.argv.includes('--test-clock');
 const testPerf = process.argv.includes('--test-perf');
-const test = testClock || testPerf || process.argv.includes('--test');
+const testBattery = process.argv.includes('--test-battery');
+const test = testClock || testPerf || testBattery || process.argv.includes('--test');
 const stateFile = path.join(local, 'preferences.json');
 const preferences = ['pocket.language', 'pocket.font', 'pocket.measurements'];
 const log = (...args) => console.log(new Date().toISOString(), ...args);
@@ -134,6 +135,15 @@ async function run() {
     const input = controls(session);
     let active = false, seq = 0, pending, previous, latest, lastSend = 0, sent = 0, lastAck = 0;
     let canMove = false, dirty = true, capturing = false, lastLanguage = '';
+    let lastBattery = 0, voltage = null;
+
+    function setBattery(mv) {
+      if (voltage === mv) return;
+      voltage = mv;
+      page.evaluate(value => {
+        window.dispatchEvent(new CustomEvent('pocket-voltage',{detail:value}));
+      },mv).catch(error => { if (!closing) log('Voltage update error',error.message); });
+    }
 
     function send() {
       if (!active || closing || pending || !latest) return;
@@ -187,6 +197,7 @@ async function run() {
       if (text.startsWith('USB ')) {
         active = false;
         previous = pending = latest = null;
+        setBattery(null);
         input('cancel');
         log(text);
         return;
@@ -201,6 +212,15 @@ async function run() {
           capture();
           log('Device ready. Touch ACK:', c);
         }
+      } else if (kind === 'BAT' && active && previous) {
+        // The first frame acknowledgement separates live data from the USB backlog.
+        const mv = Number(a), spread = Number(b);
+        const valid = /^\d{4}$/.test(a) && mv >= 2000 && mv <= 4400 &&
+                      /^\d{1,3}$/.test(b) && spread <= 100 && c === undefined;
+        if (!lastBattery || test || valid !== (voltage !== null))
+          log('BAT mV',mv,'spread mV',spread,'valid',valid);
+        lastBattery = performance.now();
+        setBattery(valid ? mv : null);
       } else if (kind === 'RESYNC') {
         log('Retry requested');
         previous = pending = null;
@@ -219,6 +239,7 @@ async function run() {
     });
 
     timer = setInterval(() => {
+      if (voltage !== null && performance.now()-lastBattery > 7000) setBattery(null);
       if (pending && Date.now()-lastSend > 1800) {
         previous = pending = null;
         log('Frame timeout');
@@ -250,6 +271,28 @@ async function run() {
         await input('U',...xy);
       }
       await check('.tile',true);
+      if (testBattery) {
+        const limit = Date.now()+7000;
+        while (voltage === null && Date.now()<limit) await delay(25);
+        if (voltage === null) throw new Error('No stable BAT reading');
+        async function verifyVoltage(selector) {
+          await check(selector);
+          const reading = await page.locator(selector).innerText();
+          if (voltage === null || reading !== (voltage/1000).toFixed(2)+' V')
+            throw new Error('Unexpected BAT reading: '+reading);
+          log('LCD BAT',selector,reading);
+        }
+        await verifyVoltage('.status [data-voltage]');
+        await tap('page:1');
+        await check('[data-do="go:device"]');
+        await tap('go:device');
+        await verifyVoltage('.battery-detail [data-voltage]');
+        await tap('language');
+        await verifyVoltage('.battery-detail [data-voltage]');
+        await tap('back');
+        await verifyVoltage('.status [data-voltage]');
+        return;
+      }
       if (testPerf) {
         await require('./test_perf.cjs')(page,input,settled,()=>({sent,lastAck}));
         return;

@@ -1,4 +1,5 @@
 #include "display.h"
+#include "battery.h"
 #include "driver/usb_serial_jtag.h"
 #include "esp_heap_caps.h"
 #include "esp_rom_crc.h"
@@ -54,6 +55,17 @@ static void read_finger(void *arg)
     }
 }
 
+static void read_battery(void *arg)
+{
+    battery_start();
+    for (;;) {
+        int spread;
+        int mv = battery_read_mv(&spread);
+        reply("P201 BAT %d %d\n", mv, spread);
+        vTaskDelay(pdMS_TO_TICKS(2000));
+    }
+}
+
 static bool receive(void *dst, size_t size)
 {
     uint8_t *out = dst;
@@ -80,6 +92,8 @@ void app_main(void)
     panel_wait(current);
     touch_ready = touch_start();
     ESP_ERROR_CHECK(xTaskCreate(read_finger, "touch", 3584, NULL, 4, NULL) == pdPASS ? ESP_OK : ESP_ERR_NO_MEM);
+    if (xTaskCreate(read_battery, "battery", 4096, NULL, 1, NULL) != pdPASS)
+        reply("P201 BAT -1 0\n");
 
     uint32_t last = 0, hello = 0, crc = 0;
     bool online = false, valid = false;

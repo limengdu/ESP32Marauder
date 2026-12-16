@@ -1,6 +1,6 @@
 # XIAO ESP32-C5 · 2.01-inch touch preview
 
-The XIAO drives a 240 × 296 ST7789 and returns CST816D touch events over USB. The Mac runs the [bilingual simulator](../xiao-console/pocket/index.html) in an offline Chromium window. The screen follows the dedicated simulator session. Network readings, captures, GPS positions and battery values are samples.
+The XIAO drives a 240 × 296 ST7789 and returns CST816D touch events and BAT terminal voltage over USB. The Mac runs the [bilingual simulator](../xiao-console/pocket/index.html) in an offline Chromium window. The screen follows the dedicated simulator session. Network readings, captures and GPS positions are samples.
 
 ## Run on macOS
 
@@ -26,11 +26,19 @@ The host uses Node.js with `node:zlib.crc32`, the existing Playwright and Chromi
 | 3V3 | 3V3 |
 | GND | GND |
 
+### BAT voltage
+
+The launcher and **Device** show the voltage at the XIAO BAT pads in volts. USB power can affect this reading through the charger. Determining battery presence and remaining charge requires additional information.
+
+The [onboard divider](https://wiki.seeedstudio.com/xiao_esp32c5_getting_started/) uses GPIO26 for enable and GPIO6 for measurement. The firmware averages 16 calibrated samples and reports `P201 BAT <millivolts> <spread>` about every 2.2 seconds. Spread is the difference between the highest and lowest samples in millivolts. The host accepts readings from 2000 to 4400 mV with a spread of at most 100 mV after the first frame acknowledgement. The display shows `—` for invalid readings and after seven seconds without an update.
+
 ## Build and verify
 
 From this directory, activate the local ESP-IDF environment with `get_idf` and verify `idf.py --version`. The verified target is ESP32-C5, ESP-IDF 6.1.1, 8 MB flash and 8 MB PSRAM. Run `python build.py` to stage the C sources in a temporary directory, then run `idf.py -p PORT flash` from the printed build directory. Flashing replaces the installed application. The USB serial port is shared by the flasher and the preview process. Close the running preview before flashing or testing.
 
 Run `node host/test_frame.cjs` to test the transport encoder against the device decoder with the host C compiler. Run `./preview.command PORT --test` for the hardware transfer test. It sends scripted menu gestures in an isolated preview session and verifies that the panel acknowledges each view in both languages.
+
+Run `./preview.command PORT --test-battery` with a stable BAT voltage to compare the USB reading with the values on the launcher and **Device** in both languages.
 
 Run `./preview.command PORT --test-perf` to measure press feedback, page changes and four one-second drags in **All tools**. Timing starts with a scripted host input and ends at the panel acknowledgement. Finger sensing and physical panel appearance are checked separately on the display.
 
