@@ -25,7 +25,7 @@ The bilingual launcher runs on the 240 × 296 ST7789 with CST816D touch. The [wi
 - Pull down from either launcher page for **Quick controls**. Tap the Wi-Fi row for connection settings, the language tile to change language, **Tools** for the directory or the charge bar for **Device**.
 - Swipe up from the launcher for **Settings**. Open **Wi-Fi**, change **Language**, tap **Page swipe** to toggle Short or Standard, or open **Clock** to adjust the time. Language and swipe distance are saved on the device. An 18-pixel drag in the opposite direction dismisses a panel, starting anywhere on it. Drag the top handle down to close **Settings** or the bottom handle up to close **Quick controls**. A 10-pixel drag from the handle, a quick flick in the same direction or a tap on the handle closes the panel. Panel opening uses a 54-pixel drag or a 22-pixel flick.
 - Open **Wi-Fi Scan** on the first launcher page. The gear opens manual Wi-Fi settings. Swipe right to return.
-- Open **Tools → My Wi-Fi** for the last 12 network and band pairs joined since power-on. The list distinguishes the current link from previous readings. Use **All**, **2.4G**, **5G** and the magnifier to filter this session’s connections. Tap a row for details. Long network names scroll in their column. Tap the gear to view or clear history. Swipe right to return.
+- Open **Tools → My Wi-Fi** for the last 12 network and band pairs joined since power-on. The list distinguishes the current link from previous readings. Use **All**, **2.4G**, **5G** and the magnifier to filter this session’s connections. Tap a row for details. While disconnected, tap **Reconnect** to reuse the selected name, enter the password, then tap **Done** and **Connect**. Long network names scroll in their column. Tap the gear to view or clear history. Swipe right to return.
 - Open **Tools** to scroll the directory. Swipe right or tap the top-left arrow to go back. Tap the house to return to the launcher.
 - Open **Device** at the bottom right of page two. Scroll to the language and clock shortcuts.
 - The launcher uses the [single-cell voltage curve](../README.md#battery-estimate-and-bat-voltage) through 3.945 V and scales its upper range to a 4.116 V full reference for this board. A small deadband keeps readings stable near full charge. **Device** shows BAT voltage. USB charging and current draw affect the estimate.
@@ -73,7 +73,7 @@ Pass `--bench` to exercise the firmware with scripted contacts. This mode keeps 
 
 ## Previous PocketJS launcher on this Mac
 
-Double-click [previous.command](previous.command) to restore the local application and partition table for the device readings launcher at `bf195bc`, then synchronize the clock. Run `./previous.command --check` for a read-only verification of the archive, board identity and serial port availability.
+Double-click [previous.command](previous.command) to restore the local application and partition table for the launcher at `a2c5295`, then synchronize the clock. Run `./previous.command --check` for a read-only verification of the archive, board identity and serial port availability.
 
 ## Return to the USB preview on this Mac
 

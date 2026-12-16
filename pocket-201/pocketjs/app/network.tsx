@@ -47,6 +47,13 @@ export function networkPanel(board:NetworkPort, t:(id:string)=>string) {
     select(id);
     setLayout(0);
   }
+  function reconnect(previousName:string) {
+    if (!previousName || (board.networkState!==0 && board.networkState!==3)) return false;
+    setName(previousName);
+    setPassword("");
+    edit(2);
+    return true;
+  }
   function clear() {
     edit(0);
     setPassword("");
@@ -124,7 +131,7 @@ export function networkPanel(board:NetworkPort, t:(id:string)=>string) {
       </View>
     );
   }
-  return { Panel, tap, field, clear, edit, status, active,
+  return { Panel, tap, field, clear, edit, status, active, reconnect,
     summary: ()=>t(["netOff","joining","online","failed","unavailable"][state()]),
     title: ()=>t(["network","networkName","password"][field()]),
     update };

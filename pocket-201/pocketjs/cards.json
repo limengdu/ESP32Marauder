@@ -2,6 +2,7 @@
   "all": ["All", "全部"],
   "ok": ["OK", "确定"],
   "search": ["Find by name", "搜索名称"],
+  "reconnect": ["Reconnect", "重新连接"],
   "myWifi": ["My Wi-Fi", "我的网络"],
   "scanUnavailable": ["Scanning unavailable in this build", "当前固件未启用周边网络扫描。"],
   "startScan": ["Start scan", "开始扫描"],

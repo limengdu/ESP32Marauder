@@ -85,6 +85,10 @@ export default function Launcher() {
       if (id>=0) open(tiles[id].key);
     } else if (screen()==="preview") {
       const result=panels.tap(x,y);
+      if (typeof result==="object") {
+        if (wifi.reconnect(result.reconnect)) open("network");
+        return;
+      }
       if (result==="network" || result==="clock") { open(result); return; }
       if (result==="home") routes.length=1;
       if (result==="home" || result==="back") back();

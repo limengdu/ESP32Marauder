@@ -118,6 +118,8 @@ for (const language of [0,1]) {
   tap("clearSearch");draw();
   tap("detail:0");draw();
   assert.equal(ui.id,"detail");
+  assert.ok(!actions().includes("reconnect"));
+  assert.equal(tap("network"),"network");
   ui.back();draw();
   ui.enter("map");draw();
   assert.ok(!actions().includes("clearGrid"));
@@ -145,6 +147,16 @@ for (const language of [0,1]) {
   assert.deepEqual(actions(),["network"]);
   ui.enter("myWifi");
   assert.deepEqual(draw(),[32]);
+  tap("detail:1");draw();
+  assert.deepEqual(tap("reconnect"),{reconnect:link.name});
+  board.networkState=1;
+  assert.equal(tap("reconnect"),undefined);
+  draw();
+  assert.ok(!actions().includes("reconnect"));
+  board.networkState=3;
+  draw();
+  assert.deepEqual(tap("reconnect"),{reconnect:link.name});
+  ui.back();draw();
   tap("go:linkOptions");draw();
   tap("clearHistory");draw();
   tap("back");draw();

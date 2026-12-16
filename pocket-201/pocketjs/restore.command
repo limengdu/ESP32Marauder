@@ -8,7 +8,7 @@ export PATH="$IDF_PYTHON_ENV_PATH/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"
 archive=03a9f9f
 image=pocket_201.bin
 if [[ "${1:-}" == "--previous" ]]; then
-    archive=bf195bc
+    archive=a2c5295
     image=pocketjs_c5.bin
     shift
 fi

@@ -103,8 +103,9 @@ export function preview(board,changeLanguage) {
       note(t("session"))+button("clearHistory",t("clearHistory"),"danger",history.length<=(current?1:0)),networkButton());
     if(route==="detail") {
       const item=same(selected,current)?current:selected;
+      const action=status===0 || status===3?button("reconnect",t("reconnect")):networkButton();
       return frame(t(item===current?"online":"saved"),panel(name(item)+read(t("band"),item.band)+
-        read(t("channel"),item.channel)+read(t("strength"),db(item),"green")),networkButton());
+        read(t("channel"),item.channel)+read(t("strength"),db(item),"green")),action);
     }
     if(route==="dual") {
       const last=["2.4G","5G"].map(b=>{
@@ -173,6 +174,8 @@ export function preview(board,changeLanguage) {
     dirty=true;
     if(action==="home" || action==="network" || action==="clock") return action;
     if(action==="back") return back();
+    if(action==="reconnect" && route==="detail" && (status===0 || status===3) && selected)
+      return {reconnect:selected.name};
     if(action==="language") changeLanguage();
     if(action.startsWith("go:")) go(action.slice(3));
     if(action.startsWith("band:")) { band=action.slice(5); top=0; }

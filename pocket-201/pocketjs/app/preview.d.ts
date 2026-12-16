@@ -10,7 +10,7 @@ interface Preview {
   enter(id:string):void;
   leave():void;
   tick(visible:boolean,held:boolean):ArrayBuffer | undefined;
-  tap(x:number,y:number):"back" | "home" | "network" | "clock" | undefined;
+  tap(x:number,y:number):"back" | "home" | "network" | "clock" | {reconnect:string} | undefined;
   back():void;
   offset:number;
   readonly id:string;
