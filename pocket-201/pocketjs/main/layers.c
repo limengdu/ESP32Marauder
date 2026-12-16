@@ -1,4 +1,5 @@
 #include "layers.h"
+#include "menu.h"
 #include "frame.h"
 #include "driver/spi_master.h"
 #include "esp_lcd_io_spi.h"
@@ -15,8 +16,8 @@
 #include "bench.h"
 #endif
 
-enum { HOME, TOOLS, DETAIL, QUICK, SETTINGS, TOP = 48, LIST = 222, ROWS = 16 * 45, BODY = 40, BOTTOM = 270, FAST_ROWS = 192 };
-static uint16_t *frame, *panel, *pages[2], *tools, *detail, *menus[2], *fast;
+enum { HOME, PREVIEW, DETAIL, QUICK, SETTINGS, TOP = 48, BODY = 40, BOTTOM = 270, FAST_ROWS = 192 };
+static uint16_t *frame, *panel, *pages[2], *preview, *detail, *menus[2], *fast;
 static pocket_rect area;
 static pocket_surface buffer;
 static uint64_t serial;
@@ -136,7 +137,7 @@ const pocket_display_output_v1 *layers_start(void)
     frame = allocate(PIXELS, MALLOC_CAP_SPIRAM);
     pages[0] = allocate(PIXELS, MALLOC_CAP_SPIRAM);
     pages[1] = allocate(PIXELS, MALLOC_CAP_SPIRAM);
-    tools = allocate(WIDTH * (TOP + ROWS), MALLOC_CAP_SPIRAM);
+    preview = allocate(WIDTH * (HEIGHT + MENU_ROWS), MALLOC_CAP_SPIRAM);
     detail = allocate(PIXELS, MALLOC_CAP_SPIRAM);
     menus[0] = allocate(PIXELS, MALLOC_CAP_SPIRAM);
     menus[1] = allocate(PIXELS, MALLOC_CAP_SPIRAM);
@@ -148,14 +149,11 @@ static void copy_pixels(uint16_t *dst, const uint16_t *src, int count)
     for (int i = 0; i < count; i++) dst[i] = __builtin_bswap16(src[i]);
 }
 
-static void cache(int slot, int offset)
+static void cache(int slot)
 {
     if (slot == 0 || slot == 1) {
         copy_pixels(pages[slot], frame, PIXELS);
         memcpy(pages[1 - slot], pages[slot], BODY * WIDTH * 2);
-    } else if (slot == 2 && offset >= 0 && offset <= ROWS - LIST) {
-        copy_pixels(tools, frame, TOP * WIDTH);
-        copy_pixels(tools + (TOP + offset) * WIDTH, frame + TOP * WIDTH, LIST * WIDTH);
     } else if (slot == 4) {
         copy_pixels(pages[0], frame, BODY * WIDTH);
         memcpy(pages[1], pages[0], BODY * WIDTH * 2);
@@ -179,12 +177,8 @@ static void row(uint16_t *dst, int n, int route, int y, motion_t m)
     }
     if (route == DETAIL) {
         memcpy(dst, detail + y * WIDTH, n * 2);
-    } else if (route == TOOLS) {
-        int src = y < TOP ? y : y + m.y;
-        if (y >= TOP && (y >= TOP + LIST || src < TOP || src >= TOP + ROWS))
-            memset(dst, 0, n * 2);
-        else
-            memcpy(dst, tools + src * WIDTH, n * 2);
+    } else if (route == PREVIEW) {
+        menu_row(dst, preview, n, y, m.y);
     } else if (y < BODY || y >= BOTTOM) {
         memcpy(dst, pages[m.x >= WIDTH / 2] + y * WIDTH, n * 2);
     } else {
@@ -231,11 +225,12 @@ static void transfer(uint16_t *pixels, int start, int end, motion_t m)
     sending = true;
 }
 
-void layers_present(int slot, int offset, motion_t m)
+void layers_present(int slot, motion_t m, const uint16_t *commands, size_t words)
 {
     static motion_t last = {.route = -1};
-    bool update = changed;
-    if (changed) cache(slot, offset);
+    bool update = changed || commands;
+    if (changed) cache(slot);
+    if (commands) menu_paint(preview, commands, words);
     changed = false;
     if (m.pull < 0) m.pull = 0;
     if (m.pull > HEIGHT) m.pull = HEIGHT;
@@ -243,9 +238,8 @@ void layers_present(int slot, int offset, motion_t m)
     if (m.slide > WIDTH) m.slide = WIDTH;
     if (!update && !memcmp(&m, &last, sizeof(m))) return;
     int first = 0, end = STRIPS;
-    if (!update && !m.slide && !last.slide && m.route == last.route && m.route <= TOOLS) {
-        first = m.route == TOOLS ? TOP / STRIP : BODY / STRIP;
-        end = m.route == TOOLS ? (TOP + LIST + STRIP - 1) / STRIP : STRIPS;
+    if (!update && !m.slide && !last.slide && m.route == last.route && m.route <= PREVIEW) {
+        first = m.route == PREVIEW ? TOP / STRIP : BODY / STRIP;
     }
     first *= STRIP;
     end *= STRIP;

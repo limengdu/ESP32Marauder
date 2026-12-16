@@ -25,9 +25,13 @@ const curve = JSON.parse(bundle.match(/const chargeCurve = (\[[^\]]+\]);/)[1]);
 async function generate() {
   const browser = await cachedBrowser().launch();
   try {
-    const page = await browser.newPage({ viewport:{width:240,height:296}, offline:true });
+    const context = await browser.newContext({ viewport:{width:240,height:296}, offline:true });
+    const page = await context.newPage();
     await page.goto(require('node:url').pathToFileURL(path.join(root,'index.html')).href+'?screen');
     const source = fs.readFileSync(path.join(root,'icons.js'),'utf8');
+    const {previewModule,bakeMenu} = require('./preview.cjs');
+    fs.writeFileSync(path.join(app,'preview.js'),previewModule(root,bundle));
+    await bakeMenu(page,source,labels,app,process.argv[3],bundle);
     const drawings = require('node:vm').runInNewContext(source+'; [...tiles.map(([key,tone])=>[key,tone,tileIcon(key)]),["home","white",icon("home",18)],["language","purple",icon("language",24)],["clock","orange",icon("wait",24)],["swipe","aqua",icon("swipe",24)]]');
     const icons = await page.evaluate(async tiles => {
       const styles = getComputedStyle(document.documentElement);

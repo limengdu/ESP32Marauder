@@ -1,14 +1,16 @@
 # PocketJS touch prototype for the XIAO ESP32-C5
 
-This firmware runs the launcher on the 240 × 296 ST7789 with CST816D touch. It uses the [same wiring](../README.md#hardware) as the USB preview. The on-board UI includes two launcher pages, a 16-entry directory, device settings, and a shared 30-second timer demonstration on the other detail pages. The [USB preview](../README.md) contains the full simulated workflows. Wi-Fi starts in the off state. The launcher and timer run locally.
+This firmware runs the launcher on the 240 × 296 ST7789 with CST816D touch. It uses the [same wiring](../README.md#hardware) as the USB preview. Each of the twelve cards opens its own bilingual view, using the data model, view templates and controls from the [handheld preview](../../xiao-console/pocket/). The two launcher pages and their menus run on the board. Wi-Fi starts in the off state.
+
+The cards use simulated data. The Wi-Fi form in the pull panels controls the real station. The monitor keeps input in a local demo log. Table exports open a sample view and file actions show a summary. Map records, history and sample results live in RAM. The [USB preview](../README.md) supports browser downloads.
 
 - Swipe horizontally to change pages. A 72-pixel drag switches pages by default. A quick flick can be as short as 26 pixels. The standard setting uses a 120-pixel drag.
 - Pull down from either launcher page for **Quick controls**. Tap the Wi-Fi row for connection settings, the language tile to change language, **All tools** for the directory or the charge bar for **Device**.
-- Swipe up from the launcher for **Settings**. Open **Wi-Fi**, change **Language**, tap **Page swipe** to toggle Short or Standard, or open **Clock** to adjust the time. Language and swipe distance are saved on the device. Swipe back in the opposite direction or tap the bottom handle to close a panel.
+- Swipe up from the launcher for **Settings**. Open **Wi-Fi**, change **Language**, tap **Page swipe** to toggle Short or Standard, or open **Clock** to adjust the time. Language and swipe distance are saved on the device. An 18-pixel drag in the opposite direction dismisses a panel, starting anywhere on it. A quick flick or a drag from the bottom handle takes 10 pixels. Tapping the handle also closes the panel. Panel opening uses a 54-pixel drag or a 22-pixel flick.
 - Open **All tools** to scroll the directory. Swipe right or tap the top-left arrow to go back. Tap the house to return to the launcher.
-- Open **Device** at the bottom right of page two. Tap **Language** to switch between English and Simplified Chinese. The device remembers the selection across restarts. A new installation starts in English.
+- Open **Device** at the bottom right of page two. Tap **English** or **简体中文** beside the simulation speed to switch language. The default simulation speed is **1×**. The task indicator at the top of the launcher returns to the current task. The device remembers the selection across restarts. A new installation starts in English.
 - The launcher uses the [single-cell voltage curve](../README.md#battery-estimate-and-bat-voltage) through 3.945 V and scales its upper range to a 4.116 V full reference for this board. A small deadband keeps readings stable near full charge. **Device** shows BAT voltage. USB charging and current draw affect the estimate.
-- The time of day starts at `--:--` after a cold boot. Use **+ 1 h** and **+ 1 m** on **Device**, or connect the original board to the Mac and double-click [sync.command](sync.command) to set local time. The serial command is `THHMMSS` followed by a newline. Timers use elapsed hardware time independently of this setting.
+- The time of day starts at `--:--` after a cold boot. Use **+ 1 h** and **+ 1 m** in **Settings → Clock**, or connect the original board to the Mac and double-click [sync.command](sync.command) to set local time. The serial command is `THHMMSS` followed by a newline. Timers use elapsed hardware time independently of this setting.
 
 ## Wi-Fi
 
@@ -35,15 +37,13 @@ python -m esptool --chip esp32c5 -p PORT -b 460800 --after watchdog-reset write-
 
 ## Display and tests
 
-PocketJS owns the widgets, input recognition, navigation, scrolling physics, and layout. The C display adapter stores the rendered pages, pull panels, list rows and a cache-aligned transfer buffer in PSRAM. During motion it copies the visible pixels to a DMA buffer and overlaps LCD transmission with the next input and layout pass. The application and host use the same 30 Hz cadence. The adapter and launcher share the 240-pixel page width, the 48-pixel directory header, the 222-pixel viewport, and sixteen 45-pixel rows.
+PocketJS handles navigation, layout and touch. The build extracts the interactive preview templates from `xiao-console/pocket` and bakes glyphs, icons and the example map layers in an offline browser. The card renderer sends drawing commands and uses matching touch regions. The C display adapter caches the fixed header, actions and scrollable content separately in PSRAM. Scrolling changes the visible row offset. The application and host use the same 30 Hz cadence.
 
-The build runs the battery, page-turn and keyboard checks in `controls.test.ts`. Pass `--bench` to the build command for automated testing. This mode supplies scripted contacts in place of physical touches and keeps its language selection in memory. Collect the serial stream after boot. `CHECK` records route and scroll position. `IMAGE` blocks contain 296 rows of run-length encoded RGB565 pixels. `BENCH` measures submitted frames through the completion of the last LCD transfer. `TIMER` reports the time since the first displayed countdown frame. Build again with the default options and flash the resulting application for manual use.
-
-On this XIAO ESP32-C5HR8 at 240 MHz with 80 MHz PSRAM and a 40 MHz display bus, the short-swipe test recorded 26.7 frames/s for horizontal paging and 28.1 frames/s for directory scrolling. The test includes the movement before a gesture is recognized. The display showed every countdown value from 30 to 0 in 30,014 ms. The station test starts and stops the Wi-Fi driver. Router association, physical touch latency and viewing conditions require separate checks.
+The build runs the battery, page-turn, panel gestures, bilingual navigation, task timing and keyboard checks in `controls.test.ts`. Pass `--bench` to test the firmware with scripted contacts. This mode keeps language and swipe preferences in memory. Collect the serial stream after boot. Each `CHECK` records a route and position, and each `IMAGE` contains 296 run-length encoded RGB565 rows. The sequence visits both launcher pages and all twelve cards, dismisses Quick controls twice, switches language and tests the Wi-Fi sample filters, details and duration selector. `BENCH` measures display transfers. `TIMER` records elapsed time from the first displayed countdown frame. Build with the default options and flash the resulting application for manual touch.
 
 ## Previous PocketJS launcher on this Mac
 
-Double-click [previous.command](previous.command) to restore the local application and partition table for `2cd213d`, then synchronize the clock. Run `./previous.command --check` for a read-only verification of the archive, board identity and serial port availability.
+Double-click [previous.command](previous.command) to restore the local application and partition table for `a65d1d5`, then synchronize the clock. Run `./previous.command --check` for a read-only verification of the archive, board identity and serial port availability.
 
 ## Return to the USB preview on this Mac
 

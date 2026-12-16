@@ -7,4 +7,4 @@ typedef struct {
 
 const pocket_display_output_v1 *layers_start(void);
 void layers_wait(void);
-void layers_present(int slot, int offset, motion_t motion);
+void layers_present(int slot, motion_t motion, const uint16_t *commands, size_t words);

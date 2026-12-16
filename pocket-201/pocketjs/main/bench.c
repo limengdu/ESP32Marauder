@@ -1,7 +1,5 @@
 #include "bench.h"
 #include "layers.h"
-#include "network.h"
-#include "esp_wifi.h"
 #include "display.h"
 #include "esp_heap_caps.h"
 #include "esp_err.h"
@@ -34,33 +32,39 @@ void bench_init(void)
 
 bool bench_input(int *x, int *y)
 {
-    if (step == 85 || step == 86) { *x = 168; *y = 222; return true; }
-    if (step >= 110 && step <= 140) { *x = 127; *y = 252 - 6*(step-110); return true; }
-    if (step >= 165 && step <= 176) { *x = 22 + 17*(step-165); *y = 154; return true; }
-    if (step >= 192 && step <= 205) { *x = 180 - 6*(step-192); *y = 136; return true; }
-    if (step == 222 || step == 223) { *x = 168; *y = 224; return true; }
-    if (step == 241 || step == 242) { *x = 115; *y = 150; return true; }
-    if (step == 260 || step == 261) { *x = 33; *y = 26; return true; }
-    if (step >= 282 && step <= 294) { *x=63+6*(step-282); *y=118; return true; }
-    if (step >= 310 && step <= 320) { *x=110+3*(step-310); *y=120; return true; }
-    if (step >= 336 && step <= 346) { *x=138; *y=82+7*(step-336); return true; }
-    if (step == 364 || step == 365) { *x=120; *y=75; return true; }
-    if (step == 381 || step == 382) { *x=110; *y=114; return true; }
-    if (step == 393 || step == 394) { *x=108; *y=111; return true; }
-    if (step == 400 || step == 401) { *x=47; *y=115; return true; }
-    if (step == 411 || step == 412) { *x=198; *y=70; return true; }
-    if (step == 418 || step == 419) { *x=81; *y=247; return true; }
-    if (step == 426 || step == 427) { *x=80; *y=120; return true; }
-    if (step == 435 || step == 436) { *x=198; *y=70; return true; }
-    if (step == 444 || step == 445) { *x=118; *y=225; return true; }
-    if (step == 455 || step == 456) { *x=30; *y=25; return true; }
-    if (step >= 473 && step <= 483) { *x=89; *y=209-7*(step-473); return true; }
-    if (step >= 500 && step <= 510) { *x=155; *y=208-7*(step-500); return true; }
-    if (step == 528 || step == 529) { *x=113; *y=188; return true; }
-    if (step == 537 || step == 538) { *x=114; *y=125; return true; }
-    if (step >= 560 && step <= 570) { *x=75; *y=84+7*(step-560); return true; }
-    if (step == 590 || step == 591) { *x = 58; *y = 85; return true; }
-    if (step == 612 || step == 613) { *x = 111; *y = 208; return true; }
+    // Open and return from all twelve cards in reading order.
+    if (step >= 80 && step < 80 + 6*32) {
+        int n=(step-80)/32, t=(step-80)%32;
+        if (t<2) { *x=n%2?169:66; *y=76+n/2*78; return true; }
+        if (t==16 || t==17) { *x=34; *y=26; return true; }
+    }
+    if (step >= 278 && step <= 290) { *x=180-6*(step-278); *y=135; return true; }
+    if (step >= 306 && step < 306 + 6*32) {
+        int n=(step-306)/32, t=(step-306)%32;
+        if (t<2) { *x=n%2?169:66; *y=76+n/2*78; return true; }
+        if (t==16 || t==17) { *x=34; *y=26; return true; }
+    }
+    if (step >= 504 && step <= 516) { *x=63+6*(step-504); *y=118; return true; }
+    if (step >= 530 && step <= 539) { *x=110; *y=82+7*(step-530); return true; }
+    if (step >= 553 && step <= 559) { *x=70+2*(step-553); *y=168-3*(step-553); return true; }
+    if (step >= 562 && step <= 565) { *x=115; *y=97+11*(step-562); return true; }
+    if (step >= 579 && step <= 589) { *x=99; *y=85+6*(step-579); return true; }
+    if (step >= 602 && step <= 607) { *x=120; *y=274-2*(step-602); return true; }
+    if (step == 623 || step == 624) { *x=167; *y=225; return true; }
+    if (step >= 640 && step <= 670) { *x=115; *y=237-6*(step-640); return true; }
+    if (step >= 700 && step <= 710) { *x=22+15*(step-700); *y=154; return true; }
+    if (step >= 725 && step <= 735) { *x=122; *y=202-7*(step-725); return true; }
+    if (step == 750 || step == 751) { *x=110; *y=131; return true; }
+    if (step >= 770 && step <= 776) { *x=125; *y=75+3*(step-770); return true; }
+    if (step == 792 || step == 793) { *x=53; *y=76; return true; }
+    if (step == 810 || step == 811) { *x=185; *y=116; return true; }
+    if (step == 825 || step == 826) { *x=104; *y=162; return true; }
+    if (step == 842 || step == 843) { *x=34; *y=27; return true; }
+    if (step == 856 || step == 857) { *x=202; *y=25; return true; }
+    if (step == 870 || step == 871) { *x=83; *y=100; return true; }
+    if (step == 885 || step == 886) { *x=87; *y=117; return true; }
+    if (step == 900 || step == 901) { *x=123; *y=260; return true; }
+    if (step == 915 || step == 916) { *x=97; *y=259; return true; }
     return false;
 }
 
@@ -85,23 +89,42 @@ static void dump(const char *name)
 
 void bench_frame(JSContext *js, JSValue board, int64_t started)
 {
-    if (step == 110 || step == 192) {
+    if (step == 640 || step == 278) {
         begin = started;
         capture = false;
         updates = 0;
     }
     updates += changed;
     changed = 0;
-    if (step == 140 || step == 205) {
+    if (step == 670 || step == 290) {
         capture = true;
         layers_wait();
         long us = esp_timer_get_time()-begin;
-        printf("BENCH %s frames=%u us=%ld fps=%.1f\n", step==140?"scroll":"swipe", updates, us, updates*1e6/us);
+        printf("BENCH %s frames=%u us=%ld fps=%.1f\n", step==670?"scroll":"swipe", updates, us, updates*1e6/us);
     }
-    if (step == 72 || step == 101 || step == 147 || step == 161 || step == 188 ||
-        step == 219 || step == 237 || step == 253 || step == 276 || step == 307 ||
-        step == 333 || step == 360 || step == 378 || step == 470 || step == 497 ||
-        step == 524 || step == 554 || step == 587) {
+    const char *image = NULL;
+    static const char *names[] = {"wifi","dual","map","motion","ble","tools","signal","lan","gps","capture","console","device"};
+    for (int i=0; i<12; i++) {
+        if (step==(i<6?92:318)+(i%6)*32) image=names[i];
+    }
+    switch (step) {
+        case 72: image="home"; break;
+        case 302: image="page2"; break;
+        case 550: image="quick"; break;
+        case 575: image="closed"; break;
+        case 599: image="again"; break;
+        case 620: image="handle"; break;
+        case 696: image="scrolled"; break;
+        case 747: image="settings"; break;
+        case 767: image="translated"; break;
+        case 806: image="other"; break;
+        case 822: image="band"; break;
+        case 839: image="details"; break;
+        case 867: image="options"; break;
+        case 882: image="duration"; break;
+        case 932: image="timer"; break;
+    }
+    if (image) {
         JSValue value = JS_GetPropertyStr(js, board, "screen");
         const char *route = JS_ToCString(js, value);
         int32_t coords[3];
@@ -115,45 +138,23 @@ void bench_frame(JSContext *js, JSValue board, int64_t started)
         JS_FreeCString(js, route);
         JS_FreeValue(js, value);
     }
-    if (step == 72) dump("home");
-    if (step == 101) dump("tools");
-    if (step == 161) dump("scrolled");
-    if (step == 219) dump("page2");
-    if (step == 237) dump("device");
-    if (step == 253) dump("translated");
-    if (step == 276) dump("english");
-    if (step == 307) dump("first");
-    if (step == 360) dump("quick");
-    if (step == 378) dump("network");
-    if (step == 408) dump("letters");
-    if (step == 432) dump("numbers");
-    if (step == 451) dump("invalid");
-    if (step == 524) dump("settings");
-    if (step == 534) dump("travel");
-    if (step == 554) dump("chinese");
-    if (step == 582) {
-        bool ready = network_init();
-        bool active = ready && esp_wifi_start() == ESP_OK;
-        bool idle = active && esp_wifi_stop() == ESP_OK;
-        printf("STATION init=%d started=%d stopped=%d\n", ready, active, idle);
-    }
-    if (step == 610) dump("detail");
-    if (step == 633) dump("timer");
-    if (step >= 614) {
+    if (image) dump(image);
+    if (step >= 917) {
         static int64_t timer_start;
         static int last = -1;
         JSValue value = JS_GetPropertyStr(js, board, "remaining");
         int32_t left = -1;
         JS_ToInt32(js, &left, value);
         JS_FreeValue(js, value);
-        if ((timer_start || left > 0) && left != last && left >= 0 && last != 0) {
+        if (left != last) {
             layers_wait();
             const int64_t now = esp_timer_get_time();
-            if (!timer_start && left > 0) timer_start = now;
-            printf("TIMER left=%ld elapsed_ms=%ld\n", (long)left, (long)((now - timer_start) / 1000));
-            if (timer_start && left == 0) puts("BENCH done");
+            if (!timer_start) timer_start = now;
+            printf("TIMER left=%ld elapsed_ms=%ld\n", (long)left, (long)((now-timer_start)/1000));
+            if (last>0 && !left) puts("BENCH done");
             last = left;
         }
+        if (step==950 && last==0) puts("BENCH done without timer");
     }
     step++;
 }

@@ -93,7 +93,7 @@ def main():
     app = source / "apps/xiao-c5"
     shutil.copytree(ROOT / "app", app, dirs_exist_ok=True)
     shutil.copy2(args.font, app / "cjk.otf")
-    run("node", ROOT / "assets.cjs", app, cwd=ROOT)
+    run("node", ROOT / "assets.cjs", app, fw / "main/menu_assets.h", cwd=ROOT)
     shutil.copy2(ROOT / "controls.test.ts", app)
     run(bun, "controls.test.ts", cwd=app)
     config = app / "pocket.host.config.ts"

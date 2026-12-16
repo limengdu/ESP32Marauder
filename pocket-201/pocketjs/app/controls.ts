@@ -18,3 +18,8 @@ export function pageTarget(start:number, dx:number, velocity:number, short:boole
   const speed = start ? velocity : -velocity;
   return directed>=(short?72:120) || (directed>=26 && speed>=430) ? 240-start : start;
 }
+
+export function panelCommit(opening:boolean, distance:number, speed:number, handle:boolean) {
+  if (opening) return distance>=54 || (distance>=22 && speed>410);
+  return distance>=(handle?10:18) || (distance>=10 && speed>=240);
+}

@@ -180,7 +180,12 @@ void app_main(void)
             .x = read_number(js, board, "x"), .y = read_number(js, board, "y"),
             .slide = read_number(js, board, "slide"), .pressed = read_number(js, board, "pressed"),
         };
-        layers_present(read_number(js, board, "slot"), read_number(js, board, "offset"), motion);
+        JSValue batch = JS_GetPropertyStr(js, board, "paint");
+        size_t bytes = 0;
+        const uint16_t *commands = JS_IsObject(batch) ?
+            (const uint16_t *)JS_GetArrayBuffer(js, &bytes, batch) : NULL;
+        layers_present(read_number(js, board, "slot"), motion, commands, bytes / sizeof(uint16_t));
+        JS_FreeValue(js, batch);
         int new_time = read_number(js, board, "minute");
         if (new_time != minute && new_time >= 0 && new_time < 1440)
             clock_base = (new_time * 60 + 86400 - seconds%86400)%86400;
