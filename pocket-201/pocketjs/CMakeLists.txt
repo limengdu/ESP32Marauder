@@ -1,0 +1,6 @@
+cmake_minimum_required(VERSION 3.22)
+set(IDF_TARGET esp32c5)
+set(POCKET_RUNTIME_ARCHIVE "${CMAKE_CURRENT_LIST_DIR}/../runtime/lib/riscv32imac-unknown-none-elf/libpocket_runtime.a" CACHE FILEPATH "")
+include($ENV{IDF_PATH}/tools/cmake/project.cmake)
+idf_build_set_property(MINIMAL_BUILD ON)
+project(pocketjs_c5)

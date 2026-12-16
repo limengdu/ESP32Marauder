@@ -1,0 +1,10 @@
+#pragma once
+#include "pocket_runtime.h"
+
+typedef struct {
+    int route, parent, x, y, slide, pressed;
+} motion_t;
+
+const pocket_display_output_v1 *layers_start(void);
+void layers_wait(void);
+void layers_present(int slot, int offset, motion_t motion);

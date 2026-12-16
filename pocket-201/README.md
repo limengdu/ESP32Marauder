@@ -2,6 +2,8 @@
 
 The XIAO drives a 240 × 296 ST7789 and returns CST816D touch events and BAT terminal voltage over USB. The Mac runs the [bilingual simulator](../xiao-console/pocket/index.html) in an offline Chromium window. The screen follows the dedicated simulator session. Network readings, captures and GPS positions are samples.
 
+The [PocketJS touch prototype](pocketjs/README.md) runs the launcher, scrolling directory, device settings and timer directly on the XIAO.
+
 ## Run on macOS
 
 Connect the display board with a USB data cable and double-click [preview.command](preview.command). In a terminal, run `./preview.command` in this directory. To select one of several connected boards, pass the serial port as an argument. Keep this process running while using the display. Press Control+C in its terminal to close it. The USB icon on the screen indicates that the device is waiting for the simulator. Reconnecting to the same port restores the session.
