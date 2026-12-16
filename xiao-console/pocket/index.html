@@ -7,7 +7,7 @@
   <title>XIAO ESP32-C5 · 2.01″</title>
   <style>:root {
   --desk:#edf0f3; --ink:#222933; --secondary:#596573; --paper:#fff; --rule:#d4dae0;
-  --bg:#10151c; --panel:#202833; --highlight:#2c3745; --line:#323e4d;
+  --screen-bg:#000000; --bg:#10151c; --panel:#202833; --highlight:#2c3745; --line:#323e4d;
   --white:#f5f8fc; --gray:#afbdcd; --blue:#51c8ff; --green:#51e2af;
   --orange:#ffb455; --pink:#ff849a; --purple:#bb9cff; --aqua:#50e0e1; --brand:#2266db;
   --heat:linear-gradient(90deg,#1c554c,#176962,#168f80,#36b7a5,#8aeed7,#dcfff3);
@@ -84,7 +84,7 @@ footer span{gap:9px}
 .dock .scale{min-width:63px}
 .dock i{height:20px;width:1px;background:var(--rule);margin:0 4px}
 #screen{
-  isolation:isolate;position:relative;width:240px;height:296px;background:var(--bg);color:var(--white);
+  isolation:isolate;position:relative;width:240px;height:296px;background:var(--screen-bg);color:var(--white);
   font:14px/1.4 var(--font);font-variant-numeric:tabular-nums;overflow:hidden;border-radius:var(--corner);
   -webkit-tap-highlight-color:transparent;user-select:none;touch-action:pan-y;color-scheme:dark;
 }
@@ -226,7 +226,7 @@ body:not(.native) #screen .field button:enabled:hover,body:not(.native) #screen 
 .log .system{color:var(--orange)}
 #sheet{
   margin:0;padding:0;position:absolute;inset:0;width:100%;height:100%;max-height:none;max-width:none;
-  border:0;background:var(--bg);color:var(--white);
+  border:0;background:var(--screen-bg);color:var(--white);
 }
 #sheet[open]{display:flex;flex-direction:column}
 #toast{position:absolute;top:46px;left:12px;right:12px;background:var(--white);color:var(--bg);text-align:center;font-size:13px;font-weight:600;padding:10px;box-shadow:0 4px 18px #0005;border-radius:10px;pointer-events:none;overflow-wrap:anywhere}
@@ -259,7 +259,7 @@ body:not(.native) #screen .field button:enabled:hover,body:not(.native) #screen 
   .arrive{animation:arrive .14s ease-out}
   @keyframes arrive{from{opacity:.45;transform:translateX(6px)}}
 }
-body.native{display:block;min-height:0;background:var(--bg)}
+body.native{display:block;min-height:0;background:var(--screen-bg)}
 .native .stage,.native .mount,.native .glass,.native .device{display:contents}
 .native .bar,.native footer,.native .chin,.native .side,.native .dock{display:none}
 .native #screen{border-radius:0}
