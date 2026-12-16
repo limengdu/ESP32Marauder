@@ -36,7 +36,8 @@ bool bench_input(int *x, int *y)
     if (step >= 80 && step < 80 + 6*32) {
         int n=(step-80)/32, t=(step-80)%32;
         if (t<2) { *x=n%2?169:66; *y=76+n/2*78; return true; }
-        if (t==16 || t==17) { *x=34; *y=26; return true; }
+        if (n==0 && t>=16 && t<=21) { *x=28+19*(t-16); *y=132; return true; }
+        if (n!=0 && (t==16 || t==17)) { *x=34; *y=26; return true; }
     }
     if (step >= 278 && step <= 290) { *x=180-6*(step-278); *y=135; return true; }
     if (step >= 306 && step < 306 + 6*32) {
@@ -57,10 +58,10 @@ bool bench_input(int *x, int *y)
     if (step == 750 || step == 751) { *x=110; *y=131; return true; }
     if (step >= 770 && step <= 775) { *x=120; *y=9+2*(step-770); return true; }
     if (step == 792 || step == 793) { *x=53; *y=76; return true; }
-    if (step == 810 || step == 811) { *x=185; *y=116; return true; }
-    if (step == 825 || step == 826) { *x=104; *y=162; return true; }
+    if (step == 810 || step == 811) { *x=147; *y=28; return true; }
+    if (step == 825 || step == 826) { *x=104; *y=72; return true; }
     if (step == 842 || step == 843) { *x=34; *y=27; return true; }
-    if (step == 856 || step == 857) { *x=202; *y=25; return true; }
+    if (step == 856 || step == 857) { *x=200; *y=260; return true; }
     if (step == 870 || step == 871) { *x=83; *y=100; return true; }
     if (step == 885 || step == 886) { *x=87; *y=117; return true; }
     if (step == 900 || step == 901) { *x=123; *y=260; return true; }

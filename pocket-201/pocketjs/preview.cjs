@@ -70,7 +70,7 @@ async function bakeMenu(page, source, labels, app, header, bundle) {
   await maps.close();
   if(example.length!==224*(96+158)) throw new Error("Unexpected map size");
   const drawings = require("node:vm").runInNewContext(source +
-    ';[...Object.keys(paths).map(k=>[k,icon(k,["next","down","search"].includes(k)?16:18)]),...tiles.map(([k])=>[k,tileIcon(k,20)])]');
+    ';[...Object.keys(paths).map(k=>[k,icon(k,["next","down"].includes(k)?16:18)]),...tiles.map(([k])=>[k,tileIcon(k,20)])]');
   const letters = Array.from({length:95},(_,i)=>String.fromCharCode(i+32)).join("")+"—…≈·×−✓•±°›←";
   const chars = [...new Set(letters + Object.values(labels).flat().join(""))].join("");
   const result = await page.evaluate(async ({chars,letters,drawings})=>{

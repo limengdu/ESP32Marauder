@@ -19,7 +19,7 @@ function frame(title, html, actions = '', right = '', cls = '') {
     `<div class="scroll ${cls}">${html}</div>` + foot(actions);
 }
 function tabs(key, choices) {
-  return `<div class="tabs">${choices.map(value => `<button data-do="set:${key}:${value}" aria-pressed="${s[key]===value}">${t(value)}${key==='band' && value!=='all'?' GHz':''}</button>`).join('')}</div>`;
+  return `<div class="tabs">${choices.map(value => `<button data-do="set:${key}:${value}" aria-pressed="${s[key]===value}">${t(value)}${key==='band' && value!=='all'?'G':''}</button>`).join('')}</div>`;
 }
 const fieldLabels = {
   duration:'duration',band:'band',sort:'sort',target:'targets',channel:'channel',hop:'hop',deviceList:'deviceList',speed:'speed',
@@ -91,7 +91,7 @@ function filtered() {
 }
 function wifiPage(id) {
   if (id === 'wifiOptions') return frame(t(id), group(field('duration'),field('band'),field('sort'),
-    btn('refreshWifi','refresh'),btn('wifiCsv','export','',!filtered().length),btn('go:wifiBasic','wifiBasic')),btn('back','done','primary'));
+    btn('refreshWifi','refresh'),btn('go:wifiBasic','wifiBasic')),btn('back','done','primary'));
   if (id === 'details') {
     const d = accessPoints[s.detail];
     const selected = s.selected.includes(d.index);
@@ -102,10 +102,10 @@ function wifiPage(id) {
       btn('select:'+d.index,selected?'unpick':'pick')+btn('track:'+d.index,'signal','primary'));
   }
   const rows = filtered().map(d => row('detail:'+d.index, d.name, `${d.band} GHz · CH ${d.channel}${s.selected.includes(d.index)?' ✓':''}`,signal(d)+'',bars(signal(d))));
-  return frame(t('wifi'), group(
-    `<button class="search" data-do="edit:search:search">${icon('search',15)}<span>${esc(s.search||t('search'))}</span></button>`,
-    tabs('band',['all','2.4','5']), `<div>${rows.join('') || empty(s.wifi?'noMatch':'empty')}</div>`
-  ), taskButton('wifiScan','scan') + actionIcon('wifiCsv','save','export','btn icon',!rows.length),actionIcon('go:wifiOptions','more','wifiOptions'));
+  const search = actionIcon('edit:search:search','search','search',s.search?'search filtered':'search');
+  const controls = `<div class="wifi-toolbar" role="group" aria-label="${esc(t('wifi'))}">${tabs('band',['all','2.4','5'])}${search}</div>`;
+  const results = `<div class="scroll wifi-results">${rows.join('') || empty(s.wifi?'noMatch':'empty')}</div>`;
+  return controls + results + foot(taskButton('wifiScan','scan') + actionIcon('go:wifiOptions','gear','wifiOptions','btn icon'));
 }
 const clientId = (i,j) => '02:00:00:30:'+pad(i)+':'+pad(j+1);
 

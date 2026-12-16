@@ -162,6 +162,10 @@ function setOption(key, value) {
     s.marker=exampleMode()?5:historyPoints().length-1;
     if (!exampleMode() && s.marker>=0) setPosition(historyPoints()[s.marker]);
   }
+  if (key==='band' || key==='sort') {
+    for (const page of stack) if (page.id==='wifi') page.top=0;
+    if (route()==='wifi') $('#view .scroll').scrollTop=0;
+  }
   render();
 }
 function inputSheet(key,label) {
@@ -321,8 +325,6 @@ function act(action, event) {
     case 'scanNear':
       if (busy()||needLink()) return;
       go('wifi'); return startTask('wifiScan');
-    case 'wifiCsv': return csv('wifi',[['SSID','address','GHz','channel','dBm','security','stations','selected'],
-      ...filtered().map(d=>[d.name,d.address,d.band,d.channel,signal(d),d.security,s.clients?d.clients:0,s.selected.includes(d.index)])]);
     case 'detail': s.detail=+key; return go('details');
     case 'select': return selectTarget(+key);
     case 'track': if (busy()) return; s.target=key; go('signal'); return startTask('signalFindWifi');

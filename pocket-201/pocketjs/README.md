@@ -7,6 +7,7 @@ The cards use simulated data. The Wi-Fi form in the pull panels controls the rea
 - Swipe horizontally to change pages. A 72-pixel drag switches pages by default. A quick flick can be as short as 26 pixels. The standard setting uses a 120-pixel drag.
 - Pull down from either launcher page for **Quick controls**. Tap the Wi-Fi row for connection settings, the language tile to change language, **All tools** for the directory or the charge bar for **Device**.
 - Swipe up from the launcher for **Settings**. Open **Wi-Fi**, change **Language**, tap **Page swipe** to toggle Short or Standard, or open **Clock** to adjust the time. Language and swipe distance are saved on the device. An 18-pixel drag in the opposite direction dismisses a panel, starting anywhere on it. Drag the top handle down to close **Settings** or the bottom handle up to close **Quick controls**. A 10-pixel drag from the handle, a quick flick in the same direction or a tap on the handle closes the panel. Panel opening uses a 54-pixel drag or a 22-pixel flick.
+- Open **Wi-Fi scan** to browse the sample list. The fixed top row holds **All**, **2.4G**, **5G** and search. The magnifier turns blue while a text filter is active. Tap the gear beside **Start scan** for options. Swipe right to go back.
 - Open **All tools** to scroll the directory. Swipe right or tap the top-left arrow to go back. Tap the house to return to the launcher.
 - Open **Device** at the bottom right of page two. Tap **English** or **简体中文** beside the simulation speed to switch language. The default simulation speed is **1×**. The task indicator at the top of the launcher returns to the current task. The device remembers the selection across restarts. A new installation starts in English.
 - The launcher uses the [single-cell voltage curve](../README.md#battery-estimate-and-bat-voltage) through 3.945 V and scales its upper range to a 4.116 V full reference for this board. A small deadband keeps readings stable near full charge. **Device** shows BAT voltage. USB charging and current draw affect the estimate.
@@ -43,7 +44,7 @@ The build runs the battery, page-turn, panel gestures, bilingual navigation, tas
 
 ## Previous PocketJS launcher on this Mac
 
-Double-click [previous.command](previous.command) to restore the local application and partition table for `a5b830f`, then synchronize the clock. Run `./previous.command --check` for a read-only verification of the archive, board identity and serial port availability.
+Double-click [previous.command](previous.command) to restore the local application and partition table for `d8a3e6b`, then synchronize the clock. Run `./previous.command --check` for a read-only verification of the archive, board identity and serial port availability.
 
 ## Return to the USB preview on this Mac
 

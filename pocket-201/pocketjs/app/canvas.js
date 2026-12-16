@@ -90,7 +90,7 @@ export function menuCanvas() {
       const rgb=parseInt(tile.color.slice(1),16);
       color=((rgb>>8)&0xf800)|((rgb>>5)&0x7e0)|((rgb>>3)&31);
     }
-    const half=tile?10:["next","down","search"].includes(key)?8:9;
+    const half=tile?10:["next","down"].includes(key)?8:9;
     stamp(x-half,y-half,glyphs.icons[key],color);
   }
   function hit(n,x,y,w,h) {
@@ -125,14 +125,16 @@ export function menuCanvas() {
     const left=n.items[0], arrow=n.items.at(-1)?.cls==="next";
     const prefix=left!==label, extra=prefix?28:0, tail=arrow?22:0;
     const avail=w-8-extra-tail-(right?width(right)+8:0);
-    const lines=wrap(label?.text||"",avail), h=Math.max(45,lines.length*18+(meta?19:0)+15);
+    const compact=view==="wifi-results";
+    const lines=compact?[label.text]:wrap(label?.text||"",avail);
+    const h=compact?46:Math.max(45,lines.length*18+(meta?19:0)+15);
     const cy=y+Math.floor(h/2);
     if (prefix && left.tag==="icon") icon(left.cls,x+14,cy);
     else if (prefix) {
       const tone=colors[left.cls.split(" ")[1]];
       [4,7,11,15].forEach((height,i)=>box(x+4+5*i,cy+7-height,3,height,left.items[i]?.cls?tone:line));
     }
-    lines.forEach((str,i)=>text(str,x+4+extra,cy-(meta?10:0)+(i-(lines.length-1)/2)*18,avail));
+    lines.forEach((str,i)=>text(str,x+4+extra,cy-(meta?(compact?9:10):0)+(i-(lines.length-1)/2)*18,avail));
     if(meta) text(meta,x+4+extra,cy+lines.length*9,avail,gray,0);
     if(right) text(right,x+w-tail-4-width(right),cy,width(right));
     if(arrow) icon("next",x+w-11,cy,gray);
@@ -203,14 +205,13 @@ export function menuCanvas() {
       });
       return 38;
     }
-    if (kind==="field" || kind==="search") {
-      const field=kind==="field", yy=field?y+20:y, h=field?39:34;
-      if(field) text(n.text,x,y+8,w,gray,0);
-      box(x,yy,w,h,panel,8);
-      text((field?a.items[0]:b).text,x+(field?9:30),yy+h/2,w-40);
-      icon(field?a.items[1].cls:"search",field?x+w-17:x+16,yy+h/2,gray);
-      hit(field?a:n,x,yy,w,h);
-      return yy-y+h;
+    if (kind==="field") {
+      text(n.text,x,y+8,w,gray,0);
+      box(x,y+20,w,39,panel,8);
+      text(a.items[0].text,x+9,y+40,w-40);
+      icon(a.items[1].cls,x+w-17,y+40,gray);
+      hit(a,x,y+20,w,39);
+      return 59;
     }
     if(kind==="metric") {
       const h=b?66:32;
@@ -325,21 +326,40 @@ export function menuCanvas() {
     key("erase","←",152,234,33);
     key("accept",options.t("ok"),188,234,42);
   }
+  function wifiToolbar(header) {
+    const [bands,search]=header.items;
+    box(24,10,150,36,panel,12);
+    bands.items.forEach((tab,i)=>{
+      const x=27+i*49;
+      if(tab.selected) box(x,13,46,30,blue,9);
+      text(tab.text,x,28,46,tab.selected?ink:gray,0,.5);
+      hit(tab,x-2,4,49,44);
+    });
+    const active=search.cls.includes("filtered");
+    box(180,10,36,36,active?blue:panel,12);
+    icon("search",198,28,active?ink:white);
+    hit(search,177,4,44,44);
+  }
+
+  function heading(header,editor) {
+    const [left,title,right]=header.items;
+    icon(left.items[0].cls,36,28);
+    icon(editor?"check":right.items[0].cls,204,28,right.cls==="green"?green:white);
+    const f=width(title.text,2)>134?0:2;
+    const lines=wrap(title.text,134,f);
+    lines.slice(0,2).forEach((str,i)=>text(str,53,28+(lines.length>1?i*15-8:0),134,white,f,.5));
+    hit(left,0,0,58,48);
+    hit(editor?{action:"accept"}:right,182,0,58,48);
+    box(0,47,240,1,line);
+  }
   function layout(html,opts) {
     options=opts;
     cursor=3;
     hits=[];
     const [header,body,footer]=tree(html);
-    const [left,title,right]=header.items;
-    icon(left.items[0].cls,36,28);
-    icon(opts.editor?"check":right.items[0].cls,204,28,right.cls==="green"?green:white);
-    const f=width(title.text,2)>134?0:2;
-    const lines=wrap(title.text,134,f);
-    lines.slice(0,2).forEach((str,i)=>text(str,53,28+(lines.length>1?i*15-8:0),134,white,f,.5));
-    hit(left,0,0,58,48);
-    hit(opts.editor?{action:"accept"}:right,182,0,58,48);
-    box(0,47,240,1,line);
     view=body.cls.split(" ")[1]||"";
+    if(header.cls==="wifi-toolbar") wifiToolbar(header);
+    else heading(header,opts.editor);
     bottom=footer?233:view==="map-view"?296:266;
     gap=view==="dual-view"?6:view==="chart-box"?5:view==="map-view"?3:8;
     let height=0;
@@ -347,8 +367,9 @@ export function menuCanvas() {
       keyboard(opts.editor);
       bottom=48;
     } else {
-      const pad=view==="map-view"?6:8;
-      height=widget(body,8,296+pad,224,true)+2*pad;
+      const pad=view==="map-view"?6:view==="wifi-results"?0:8;
+      const top=view==="wifi-results"?1:pad;
+      height=widget(body,8,296+top,224,true)+top+pad;
       if(footer) {
         box(0,233,240,1,line);
         buttons(footer.items,20,240,200);
