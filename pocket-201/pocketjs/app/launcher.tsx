@@ -278,7 +278,7 @@ export default function Launcher() {
               style={{insetL:8+i()%2*115+Math.floor(i()/6)*W,insetT:Math.floor(i()%6/2)*78,
                 radius:i()%6>=4?20:14,bgColor:tile.bg}}>
               <Image class="w-[32] h-[32]" src={tile.file}/>
-              <Text class="text-base" style={{textColor:tile.key==="capture" || tile.key==="motion"?gray:white}}>{t(tile.key)}</Text>
+              <Text class="text-base" style={{textColor:tile.key==="wifi" || tile.key==="capture" || tile.key==="motion"?gray:white}}>{t(tile.key)}</Text>
             </View>
           }</For>
         </View>

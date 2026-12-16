@@ -19,7 +19,7 @@ function cachedBrowser() {
 }
 const words = require('./app/labels.json');
 const captions = {...words,...require('./cards.json')};
-const keys = ['wifi','dual','map','signal','lan','gps','console','device','network','clock','language'];
+const keys = ['wifi','myWifi','dual','map','signal','lan','gps','console','device','network','clock','language'];
 const curve = [3306,3687,3741,3775,3793,3821,3884,3945,4008,4086,4177];
 
 async function generate() {

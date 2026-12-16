@@ -75,9 +75,12 @@ export function preview(board,changeLanguage) {
 
   const networkButton=()=>button("network",t("join"));
   const stateLabel=()=>t(status===2 && !current?"noReading":states[status]);
-  function wifi() {
-    const tabs=["","2.4G","5G"].map(v=>'<button data-do="band:'+v+'" aria-pressed="'+(band===v)+'">'+(v||t("all"))+"</button>").join("");
-    const toolbar=block("wifi-toolbar",block("tabs",tabs)+button("search","","search"+(search?" filtered":"")));
+  function wifiToolbar(disabled) {
+    const tabs=["","2.4G","5G"].map(v=>'<button '+(disabled?'disabled':'data-do="band:'+v+'" aria-pressed="'+(band===v)+'"')+'>'+(v||t("all"))+"</button>").join("");
+    const filter=button("search","","search"+(!disabled && search?" filtered":""),disabled);
+    return block("wifi-toolbar",block("tabs",tabs)+filter);
+  }
+  function myWifi() {
     visibleRows=history.filter(item=>(!band||item.band===band) && item.name.toLowerCase().includes(search.toLowerCase()));
     const list=visibleRows.map((item,i)=>{
       const meta=t(item===current?"online":"saved")+" · "+item.band+" · CH "+item.channel;
@@ -85,13 +88,16 @@ export function preview(board,changeLanguage) {
     }).join("");
     const empty=block("empty",history.length||search?t("empty"):stateLabel())+note(t("myLinks"));
     const action=search?button("clearSearch",t("clearSearch")):networkButton();
-    return toolbar+block("scroll wifi-results",list||empty)+block("actions",action+button("go:linkOptions",icon("gear"),"icon"));
+    return wifiToolbar(false)+block("scroll wifi-results",list||empty)+block("actions",action+button("go:linkOptions",icon("gear"),"icon"));
   }
 
   function view() {
     const title=t(route);
     if(editor) return frame(t("search"),"");
-    if(route==="wifi") return wifi();
+    if(route==="wifi") return wifiToolbar(true)+
+      block("scroll",block("scan-status","<b>"+title+"</b><span>"+t("scanUnavailable")+"</span>"))+
+      block("actions",button("",t("startScan"),"primary",true)+button("network",icon("gear"),"icon"));
+    if(route==="myWifi") return myWifi();
     if(route==="linkOptions") return frame(title,
       panel(read(t("link"),stateLabel())+read(t("linkCount"),history.length))+
       note(t("session"))+button("clearHistory",t("clearHistory"),"danger",history.length<=(current?1:0)),networkButton());
@@ -125,7 +131,7 @@ export function preview(board,changeLanguage) {
       return frame(title,block("empty",t("inactive"))+panel(note(t(route+"Info"))));
     if(route==="ble") return frame(title,panel(read(t("chip"),"ESP32-C5")+
       read("BLE",stats?t(stats.ble?"supported":"unsupported"):"—","aqua"))+note(t("bleInfo")));
-    if(route==="tools") return frame(title,keys.map(key=>row(key==="network"?"wifi":key==="clock"?"wait":key,t(key),["language","network","clock"].includes(key)?key:"go:"+key)).join(""));
+    if(route==="tools") return frame(title,keys.map(key=>row(key==="network" || key==="myWifi"?"wifi":key==="clock"?"wait":key,t(key),["language","network","clock"].includes(key)?key:"go:"+key)).join(""));
     if(route==="gps") {
       const fix=stats?.fix;
       return frame(title,fix?panel(read("UTC",fix.utc,"green")+read(t("lat"),fix.lat.toFixed(6)+"°")+
@@ -212,7 +218,7 @@ export function preview(board,changeLanguage) {
     back,
     tick(visible,held) {
       update();
-      if(!visible || !dirty || (held && !["gps","signal","map","lan","wifi","detail","dual"].includes(route))) return;
+      if(!visible || !dirty || (held && !["gps","signal","map","lan","myWifi","detail","dual"].includes(route))) return;
       canvas.layout(view(),{t,editor,series:chart,grid,cell});
       dirty=false;
       return canvas.buffer;

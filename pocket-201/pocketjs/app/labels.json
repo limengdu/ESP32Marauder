@@ -1,5 +1,5 @@
 {
-  "wifi": ["My Wi-Fi", "我的网络"],
+  "wifi": ["Wi-Fi Scan", "Wi-Fi 扫描"],
   "dual": ["Dual band", "双频状态"],
   "map": ["Signal map", "信号地图"],
   "motion": ["Motion", "运动感知"],

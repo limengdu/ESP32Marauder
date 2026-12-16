@@ -8,7 +8,7 @@ export PATH="$IDF_PYTHON_ENV_PATH/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"
 archive=03a9f9f
 image=pocket_201.bin
 if [[ "${1:-}" == "--previous" ]]; then
-    archive=c7c3c60
+    archive=bf195bc
     image=pocketjs_c5.bin
     shift
 fi
@@ -33,7 +33,7 @@ python -m esptool --chip esp32c5 -p "$port" -b 460800 --before default-reset --a
     write-flash --flash-mode dio --flash-freq 80m --flash-size 8MB \
     0x8000 partition-table.bin 0x10000 "$image"
 cd ../../..
-if [[ "$archive" == d8a3e6b ]]; then
+if [[ "$image" == pocketjs_c5.bin ]]; then
     sleep 2
     exec ./pocketjs/sync.command
 fi

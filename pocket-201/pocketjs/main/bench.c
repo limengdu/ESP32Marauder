@@ -58,13 +58,17 @@ bool bench_input(int *x, int *y)
     if (step == 750 || step == 751) { *x=110; *y=131; return true; }
     if (step >= 770 && step <= 775) { *x=120; *y=9+2*(step-770); return true; }
     if (step == 792 || step == 793) { *x=53; *y=76; return true; }
-    if (step == 810 || step == 811) { *x=147; *y=28; return true; }
-    if (step == 825 || step == 826) { *x=196; *y=27; return true; }
+    if (step == 810 || step == 811) { *x=90; *y=260; return true; }
+    if (step == 825 || step == 826) { *x=200; *y=260; return true; }
     if (step == 842 || step == 843) { *x=34; *y=27; return true; }
-    if (step == 856 || step == 857) { *x=200; *y=260; return true; }
-    if (step == 870 || step == 871) { *x=94; *y=260; return true; }
-    if (step == 890 || step == 891) { *x=34; *y=27; return true; }
-    if (step == 912 || step == 913) { *x=204; *y=27; return true; }
+    if (step >= 860 && step <= 865) { *x=28+19*(step-860); *y=132; return true; }
+    if (step == 880 || step == 881) { *x=169; *y=225; return true; }
+    if (step == 898 || step == 899) { *x=105; *y=130; return true; }
+    if (step == 915 || step == 916) { *x=147; *y=28; return true; }
+    if (step == 930 || step == 931) { *x=196; *y=27; return true; }
+    if (step == 945 || step == 946) { *x=34; *y=27; return true; }
+    if (step == 960 || step == 961) { *x=200; *y=260; return true; }
+    if (step == 975 || step == 976) { *x=204; *y=27; return true; }
     return false;
 }
 
@@ -118,12 +122,16 @@ void bench_frame(JSContext *js, JSValue board, int64_t started)
         case 747: image="settings"; break;
         case 767: image="translated"; break;
         case 806: image="other"; break;
-        case 822: image="band"; break;
-        case 839: image="search"; break;
-        case 867: image="options"; break;
-        case 885: image="network"; break;
-        case 905: image="return"; break;
-        case 932: image="finish"; break;
+        case 822: image="inactive"; break;
+        case 839: image="network"; break;
+        case 856: image="return"; break;
+        case 877: image="launcher"; break;
+        case 893: image="directory"; break;
+        case 911: image="history"; break;
+        case 927: image="band"; break;
+        case 942: image="search"; break;
+        case 972: image="options"; break;
+        case 994: image="finish"; break;
     }
     if (image) {
         JSValue value = JS_GetPropertyStr(js, board, "screen");
@@ -140,6 +148,6 @@ void bench_frame(JSContext *js, JSValue board, int64_t started)
         JS_FreeValue(js, value);
     }
     if (image) dump(image);
-    if (step == 934) puts("BENCH done");
+    if (step == 996) puts("BENCH done");
     step++;
 }

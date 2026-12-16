@@ -185,6 +185,13 @@ export function menuCanvas() {
   function widget(n,x,y,w,last=false) {
     const {items,cls,tag}=n, a=items[0], b=items[1], cy=y+20;
     const kind=cls.split(" ")[0];
+    if (kind==="scan-status") {
+      icon("wifi",x+w/2,y+42);
+      text(a.text,x,y+72,w,white,1,.5);
+      const lines=wrap(b.text,w-20,0);
+      lines.forEach((line,i)=>text(line,x+10,y+100+i*18,w-20,gray,0,.5));
+      return 116+lines.length*18;
+    }
     if (kind==="network-name") {
       networkName(n.text,x,y+14,w,panel);
       return 28;
@@ -341,7 +348,7 @@ export function menuCanvas() {
     });
     const active=search.cls.includes("filtered");
     box(180,10,36,36,active?blue:panel,12);
-    icon("search",198,28,active?ink:white);
+    icon("search",198,28,search.disabled?gray:active?ink:white);
     hit(search,177,4,44,44);
   }
 

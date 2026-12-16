@@ -1,7 +1,7 @@
 import { preview } from "./preview.js";
 import assert from "node:assert/strict";
 import { estimate, pageTarget, panelCommit, panelHandle } from "./controls.ts";
-import { curve, keymap, tiles } from "./catalog.ts";
+import { curve, keymap, tiles, words } from "./catalog.ts";
 
 let last = 0;
 for (let mv=3200; mv<=4350; mv++) {
@@ -80,6 +80,8 @@ for (const language of [0,1]) {
     return ui.tap(hit.x+hit.w/2,y+hit.h/2);
   }
   assert.equal(tiles.length,12);
+  assert.equal(tiles[0].key,"wifi");
+  assert.equal(words.wifi[0],"Wi-Fi Scan");
   for(const tile of tiles) {
     ui.enter(tile.key);
     assert.deepEqual(draw(),[]);
@@ -98,6 +100,12 @@ for (const language of [0,1]) {
   board.networkState=1;
   assert.deepEqual(draw(),[]);
   board.networkState=2;
+  assert.deepEqual(draw(),[]);
+  assert.deepEqual(actions(),["network"]);
+  assert.equal(ui.tap(80,260),undefined);
+  ui.enter("tools"); draw();
+  tap("go:myWifi");
+  assert.equal(ui.id,"myWifi");
   assert.deepEqual(draw(),[32]);
   tap("band:2.4G");
   assert.deepEqual(draw(),[]);
@@ -133,6 +141,9 @@ for (const language of [0,1]) {
   assert.ok(!actions().includes("restart"));
   board.link=null;
   ui.enter("wifi");
+  assert.deepEqual(draw(),[]);
+  assert.deepEqual(actions(),["network"]);
+  ui.enter("myWifi");
   assert.deepEqual(draw(),[32]);
   tap("go:linkOptions");draw();
   tap("clearHistory");draw();
