@@ -275,22 +275,25 @@ async function run() {
         const limit = Date.now()+7000;
         while (voltage === null && Date.now()<limit) await delay(25);
         if (voltage === null) throw new Error('No stable BAT reading');
-        async function verifyVoltage(selector) {
+        async function verifyBattery(selector) {
           await check(selector);
           const reading = await page.locator(selector).innerText();
-          if (voltage === null || reading !== (voltage/1000).toFixed(2)+' V')
+          const valid = selector === '.status .battery'
+            ? /^≈(100|[1-9]?\d)%$/.test(reading)
+            : reading === (voltage/1000).toFixed(2)+' V';
+          if (voltage === null || !valid)
             throw new Error('Unexpected BAT reading: '+reading);
-          log('LCD BAT',selector,reading);
+          log('LCD BAT',selector,reading,'from mV',voltage);
         }
-        await verifyVoltage('.status [data-voltage]');
+        await verifyBattery('.status .battery');
         await tap('page:1');
         await check('[data-do="go:device"]');
         await tap('go:device');
-        await verifyVoltage('.battery-detail [data-voltage]');
+        await verifyBattery('.battery-detail [data-voltage]');
         await tap('language');
-        await verifyVoltage('.battery-detail [data-voltage]');
+        await verifyBattery('.battery-detail [data-voltage]');
         await tap('back');
-        await verifyVoltage('.status [data-voltage]');
+        await verifyBattery('.status .battery');
         return;
       }
       if (testPerf) {

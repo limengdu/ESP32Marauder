@@ -26,9 +26,9 @@ The host uses Node.js with `node:zlib.crc32`, the existing Playwright and Chromi
 | 3V3 | 3V3 |
 | GND | GND |
 
-### BAT voltage
+### Battery estimate and BAT voltage
 
-The launcher and **Device** show the voltage at the XIAO BAT pads in volts. USB power can affect this reading through the charger. Determining battery presence and remaining charge requires additional information.
+The launcher shows an estimated percentage (≈) and **Device** shows the measured voltage at the XIAO BAT pads. The estimate interpolates the [Zephyr single-cell LiPo voltage curve](https://github.com/zephyrproject-rtos/zephyr/blob/main/include/zephyr/dt-bindings/battery/battery.h#L59-L66) in 10% steps. The curve assumes a resting cell. USB charging, load and cell chemistry affect the estimate. BAT voltage alone cannot establish whether a cell is present.
 
 The [onboard divider](https://wiki.seeedstudio.com/xiao_esp32c5_getting_started/) uses GPIO26 for enable and GPIO6 for measurement. The firmware averages 16 calibrated samples and reports `P201 BAT <millivolts> <spread>` about every 2.2 seconds. Spread is the difference between the highest and lowest samples in millivolts. The host accepts readings from 2000 to 4400 mV with a spread of at most 100 mV after the first frame acknowledgement. The display shows `—` for invalid readings and after seven seconds without an update.
 
@@ -38,7 +38,7 @@ From this directory, activate the local ESP-IDF environment with `get_idf` and v
 
 Run `node host/test_frame.cjs` to test the transport encoder against the device decoder with the host C compiler. Run `./preview.command PORT --test` for the hardware transfer test. It sends scripted menu gestures in an isolated preview session and verifies that the panel acknowledges each view in both languages.
 
-Run `./preview.command PORT --test-battery` with a stable BAT voltage to compare the USB reading with the values on the launcher and **Device** in both languages.
+Run `./preview.command PORT --test-battery` with a stable BAT voltage to check the launcher percentage and compare the **Device** voltage with the USB reading in both languages.
 
 Run `./preview.command PORT --test-perf` to measure press feedback, page changes and four one-second drags in **All tools**. Timing starts with a scripted host input and ends at the panel acknowledgement. Finger sensing and physical panel appearance are checked separately on the display.
 

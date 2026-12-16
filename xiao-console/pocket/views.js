@@ -71,11 +71,15 @@ function bars(value) {
   return `<span class="bars ${value>-60?'green':value>-72?'blue':'orange'}">${[4,7,11,15].map((n,i) =>
     `<i class="${value>=-90+i*11?'on':''}" style="height:${n}px"></i>`).join('')}</span>`;
 }
+function chargeIndicator() {
+  const text = batteryPercent === null ? '—' : '≈'+batteryPercent+'%';
+  return `<b>${text}</b><i aria-hidden="true" style="--level:${batteryPercent??0}%"></i>`;
+}
 function homeView() {
   const status = s.job ? `<button class="running${s.job.speed>1?' fast':''}" data-do="resume">${icon('wait',13)}${jobTime()}</button>` :
     s.linked ? icon('bt',14)+(s.wifiName?bars(-40):'') : t('offlineShort');
   const tile = ([id,tone]) => `<button class="tile" style="--tone:var(--${tone});--tile-bg:var(--tile-${tone})" data-do="go:${id}">${tileIcon(id)}${t(id)}</button>`;
-  return `<div class="status"><span class="time">${time()}</span>${status}<span class="battery" title="${t('batVoltage')}"><span>BAT</span><b data-voltage>${voltageText()}</b></span></div>
+  return `<div class="status"><span class="time">${time()}</span>${status}<span class="battery" title="${t('battery')}">${chargeIndicator()}</span></div>
     <div class="launcher">${tiles.slice(s.page*6,s.page*6+6).map(tile).join('')}</div>
     <div class="pager">${[0,1].map(i => `<button data-do="page:${i}" aria-label="${t('page')} ${i+1}" aria-current="${s.page===i}"></button>`).join('')}</div>`;
 }

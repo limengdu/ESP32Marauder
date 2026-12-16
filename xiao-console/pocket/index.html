@@ -97,13 +97,15 @@ body:not(.native) #screen button:enabled:hover{filter:brightness(1.18)}
 .status,.heading,.actions,.row,.pair,.spread,.readout,.tabs{display:flex;align-items:center}
 .status{height:40px;flex:none;gap:6px;padding:8px 42px 0;font:650 12px system-ui;white-space:nowrap}
 .status .time{margin-right:auto}
-.battery{display:inline-flex;align-items:baseline;gap:3px;font-size:11px}
-.battery>span{color:var(--gray);font-size:9px}
+.battery{display:inline-flex;align-items:center;gap:3px;padding-right:2px;font-size:11px;font-variant-numeric:tabular-nums}
+.battery i{position:relative;width:18px;height:10px;border:1px solid var(--gray);border-radius:3px;padding:1px}
+.battery i:before{content:"";display:block;width:var(--level);height:100%;background:var(--green);border-radius:1px}
+.battery i:after{content:"";position:absolute;left:100%;top:2px;width:3px;height:4px;background:var(--gray);border-radius:1px}
 .battery-detail{margin-top:3px;font-size:13px}
 .battery-detail b{color:var(--aqua);font-variant-numeric:tabular-nums}
 .status .running{font-size:11px;height:32px;color:var(--green);flex:1;gap:3px}
 .status:has(.running){gap:4px}
-.status .running.fast svg,.status .running.fast + .battery>span{display:none}
+.status .running.fast svg,.status .running.fast + .battery i{display:none}
 .launcher{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));grid-template-rows:repeat(3,1fr);gap:6px;padding:0 8px;flex:1}
 .tile{
   --highlight:color-mix(in srgb,var(--tone) 14%,var(--tile-bg));
@@ -677,8 +679,20 @@ const t = key => Object.hasOwn(labels,key) ? labels[key][language] : key;
 const esc = value => String(value).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const pad = n => String(n).padStart(2, '0');
 const time = () => [new Date().getHours(), new Date().getMinutes()].map(pad).join(':');
-let batteryMv = null;
+let batteryMv = null, batteryPercent = null;
 const voltageText = () => batteryMv === null ? '—' : (batteryMv / 1000).toFixed(2)+' V';
+// Zephyr's default single-cell LiPo open-circuit curve, in mV at 10% intervals.
+const chargeCurve = [3306,3687,3741,3775,3793,3821,3884,3945,4008,4086,4177];
+function estimateCharge(mv, previous) {
+  if (mv === null) return null;
+  if (mv <= chargeCurve[0]) return 0;
+  if (mv >= chargeCurve.at(-1)) return 100;
+  const i = chargeCurve.findIndex(point => point >= mv);
+  const low = chargeCurve[i-1];
+  const percent = 10 * (i-1 + (mv-low)/(chargeCurve[i]-low));
+  // Keep measurement noise near a rounding boundary from toggling the last digit.
+  return previous !== null && Math.abs(percent-previous) < 0.8 ? previous : Math.round(percent);
+}
 const accessPoints = [
   ['Studio', 36, -42, 3], ['Studio', 6, -49, 2], ['Workshop', 149, -55, 1],
   ['Lab Guest', 1, -61, 0], ['Workshop', 11, -64, 2], ['Meeting Room', 44, -66, 1],
@@ -1156,11 +1170,15 @@ function bars(value) {
   return `<span class="bars ${value>-60?'green':value>-72?'blue':'orange'}">${[4,7,11,15].map((n,i) =>
     `<i class="${value>=-90+i*11?'on':''}" style="height:${n}px"></i>`).join('')}</span>`;
 }
+function chargeIndicator() {
+  const text = batteryPercent === null ? '—' : '≈'+batteryPercent+'%';
+  return `<b>${text}</b><i aria-hidden="true" style="--level:${batteryPercent??0}%"></i>`;
+}
 function homeView() {
   const status = s.job ? `<button class="running${s.job.speed>1?' fast':''}" data-do="resume">${icon('wait',13)}${jobTime()}</button>` :
     s.linked ? icon('bt',14)+(s.wifiName?bars(-40):'') : t('offlineShort');
   const tile = ([id,tone]) => `<button class="tile" style="--tone:var(--${tone});--tile-bg:var(--tile-${tone})" data-do="go:${id}">${tileIcon(id)}${t(id)}</button>`;
-  return `<div class="status"><span class="time">${time()}</span>${status}<span class="battery" title="${t('batVoltage')}"><span>BAT</span><b data-voltage>${voltageText()}</b></span></div>
+  return `<div class="status"><span class="time">${time()}</span>${status}<span class="battery" title="${t('battery')}">${chargeIndicator()}</span></div>
     <div class="launcher">${tiles.slice(s.page*6,s.page*6+6).map(tile).join('')}</div>
     <div class="pager">${[0,1].map(i => `<button data-do="page:${i}" aria-label="${t('page')} ${i+1}" aria-current="${s.page===i}"></button>`).join('')}</div>`;
 }
@@ -1395,8 +1413,11 @@ let dummyLength = 0, pointer = null, zoom = 1, fitZoom = true, toastTimer;
 let pending, editor, shift = false, symbols = false;
 const params = new URLSearchParams(location.search);
 window.addEventListener('pocket-voltage',event=>{
-  const before = voltageText();
+  const before = voltageText(), previous = batteryPercent;
   batteryMv = Number.isInteger(event.detail) ? event.detail : null;
+  batteryPercent = estimateCharge(batteryMv,previous);
+  const indicator = view.querySelector('.battery');
+  if (indicator && previous !== batteryPercent) indicator.innerHTML = chargeIndicator();
   const text = voltageText();
   if (before !== text) view.querySelectorAll('[data-voltage]').forEach(node=>node.textContent=text);
 });

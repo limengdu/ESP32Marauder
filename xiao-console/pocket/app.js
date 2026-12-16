@@ -2,8 +2,11 @@ let dummyLength = 0, pointer = null, zoom = 1, fitZoom = true, toastTimer;
 let pending, editor, shift = false, symbols = false;
 const params = new URLSearchParams(location.search);
 window.addEventListener('pocket-voltage',event=>{
-  const before = voltageText();
+  const before = voltageText(), previous = batteryPercent;
   batteryMv = Number.isInteger(event.detail) ? event.detail : null;
+  batteryPercent = estimateCharge(batteryMv,previous);
+  const indicator = view.querySelector('.battery');
+  if (indicator && previous !== batteryPercent) indicator.innerHTML = chargeIndicator();
   const text = voltageText();
   if (before !== text) view.querySelectorAll('[data-voltage]').forEach(node=>node.textContent=text);
 });

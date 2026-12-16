@@ -15,8 +15,20 @@ const t = key => Object.hasOwn(labels,key) ? labels[key][language] : key;
 const esc = value => String(value).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const pad = n => String(n).padStart(2, '0');
 const time = () => [new Date().getHours(), new Date().getMinutes()].map(pad).join(':');
-let batteryMv = null;
+let batteryMv = null, batteryPercent = null;
 const voltageText = () => batteryMv === null ? '—' : (batteryMv / 1000).toFixed(2)+' V';
+// Zephyr's default single-cell LiPo open-circuit curve, in mV at 10% intervals.
+const chargeCurve = [3306,3687,3741,3775,3793,3821,3884,3945,4008,4086,4177];
+function estimateCharge(mv, previous) {
+  if (mv === null) return null;
+  if (mv <= chargeCurve[0]) return 0;
+  if (mv >= chargeCurve.at(-1)) return 100;
+  const i = chargeCurve.findIndex(point => point >= mv);
+  const low = chargeCurve[i-1];
+  const percent = 10 * (i-1 + (mv-low)/(chargeCurve[i]-low));
+  // Keep measurement noise near a rounding boundary from toggling the last digit.
+  return previous !== null && Math.abs(percent-previous) < 0.8 ? previous : Math.round(percent);
+}
 const accessPoints = [
   ['Studio', 36, -42, 3], ['Studio', 6, -49, 2], ['Workshop', 149, -55, 1],
   ['Lab Guest', 1, -61, 0], ['Workshop', 11, -64, 2], ['Meeting Room', 44, -66, 1],
