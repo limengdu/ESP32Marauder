@@ -12,7 +12,8 @@ const preview = path.resolve(root, '../xiao-console/pocket/index.html');
 const local = path.join(root, '.local');
 const port = process.argv[2];
 const testClock = process.argv.includes('--test-clock');
-const test = testClock || process.argv.includes('--test');
+const testPerf = process.argv.includes('--test-perf');
+const test = testClock || testPerf || process.argv.includes('--test');
 const stateFile = path.join(local, 'preferences.json');
 const preferences = ['pocket.language', 'pocket.font', 'pocket.measurements'];
 const log = (...args) => console.log(new Date().toISOString(), ...args);
@@ -53,55 +54,70 @@ async function openPreview(browser) {
   page.on('pageerror', error => console.error(error));
   await page.goto(pathToFileURL(preview).href+'?screen');
   await page.waitForSelector('.tile', { timeout:5000 });
+  return page;
+}
+
+function controls(session) {
+  let down = false, last, move, chain = Promise.resolve();
+  const mouse = (type, x, y) => session.send('Input.dispatchMouseEvent', {
+    type, x, y, button:'left', buttons:type === 'mouseReleased' ? 0 : 1,
+    clickCount:type === 'mouseMoved' ? 0 : 1,
+  });
+  return (type, x, y) => {
+    if (type !== 'cancel' && !(x >= 0 && x < width && y >= 0 && y < height)) return;
+    if (type === 'M' && move) {
+      move.x = x;
+      move.y = y;
+      return chain;
+    }
+    const point = { x, y };
+    move = type === 'M' ? point : null;
+    chain = chain.then(async () => {
+      if (move === point) move = null;
+      if (type === 'cancel' || type === 'D') {
+        if (down) {
+          await session.send('Runtime.evaluate', { expression:"window.dispatchEvent(new PointerEvent('pointercancel'))" });
+          await mouse('mouseReleased',-1,-1);
+          down = false;
+        }
+        if (type === 'cancel') return;
+        await mouse('mousePressed',x,y);
+        down = true;
+      } else if (down) {
+        if (last.x !== point.x || last.y !== point.y) await mouse('mouseMoved',point.x,point.y);
+        if (type === 'U') {
+          await mouse('mouseReleased',x,y);
+          down = false;
+        }
+      }
+      last = point;
+    }).catch(error => log('Input error', error.message));
+    return chain;
+  };
+}
+
+async function observe(page, invalidate) {
+  await page.exposeFunction('screenChanged',invalidate);
   await page.evaluate(preferences => {
-    let changed = true;
-    new MutationObserver(() => changed = true).observe(document.getElementById('screen'),
-      { subtree:true, attributes:true, childList:true, characterData:true });
-    document.addEventListener('scroll', () => changed = true, true);
-    document.addEventListener('input', () => changed = true, true);
-    window.takeChange = force => {
-      if (!force && !changed) return null;
-      changed = false;
+    let last = '';
+    function changed() {
       const values = {};
       for (const key of preferences) {
         const value = localStorage.getItem(key);
         if (value !== null) values[key] = value;
       }
-      return {saved: JSON.stringify(values), language: document.documentElement.lang};
-    };
+      const saved = JSON.stringify(values);
+      window.screenChanged(saved === last ? null : saved, document.documentElement.lang);
+      last = saved;
+    }
+    new MutationObserver(entries => {
+      if (entries.some(entry => !entry.target.classList?.contains('scroll-mark'))) changed();
+    }).observe(document.getElementById('screen'),
+      { subtree:true, attributes:true, childList:true, characterData:true });
+    for (const name of ['scroll','input','pointerdown','pointerup','pointercancel'])
+      window.addEventListener(name,changed,true);
+    changed();
   }, preferences);
-  return page;
-}
-
-function controls(page) {
-  let down = false, chain = Promise.resolve();
-  return (type, x, y) => {
-    chain = chain.then(async () => {
-      if (type === 'cancel') {
-        if (down) {
-          await page.mouse.move(-1, -1);
-          await page.mouse.up();
-          down = false;
-        }
-        return;
-      }
-      if (!(x >= 0 && x < width && y >= 0 && y < height)) return;
-      if (type === 'D') {
-        if (down) await page.mouse.up();
-        await page.mouse.move(x,y);
-        await page.mouse.down();
-        down = true;
-      } else if (down) {
-        await page.mouse.move(x,y);
-        if (type === 'U') {
-          await page.mouse.up();
-          down = false;
-          await page.mouse.move(-1,-1);
-        }
-      }
-    }).catch(error => log('Input error', error.message));
-    return chain;
-  };
 }
 
 async function run() {
@@ -109,15 +125,59 @@ async function run() {
   fs.mkdirSync(local, {recursive:true});
   const { chromium, PNG } = browserTools();
   const browser = await chromium.launch({headless:true});
-  let usb, closing = false;
+  let usb, timer, closing = false;
   const close = () => { closing = true; };
   for (const signal of ['SIGTERM','SIGINT','SIGHUP']) process.on(signal, close);
   try {
     const page = await openPreview(browser);
     const session = await page.context().newCDPSession(page);
-    const input = controls(page);
-    let active = false, seq = 0, pending, previous, lastSend = 0, sent = 0, retries = 0, lastState = '';
-    let lastLanguage = '';
+    const input = controls(session);
+    let active = false, seq = 0, pending, previous, latest, lastSend = 0, sent = 0, lastAck = 0;
+    let canMove = false, dirty = true, capturing = false, lastLanguage = '';
+
+    function send() {
+      if (!active || closing || pending || !latest) return;
+      const pixels = previous && previous.equals(latest) ? previous : latest;
+      if (pixels === previous && Date.now()-lastSend < 900) return;
+      const packet = encode(pixels,previous,++seq,canMove);
+      pending = {seq,pixels,crc:packet.readUInt32LE(12),length:packet.length};
+      lastSend = Date.now();
+      usb.stdin.write(packet);
+    }
+
+    // The browser can prepare a newer image while the panel paints the one in flight.
+    async function capture() {
+      if (capturing || !active || closing) return;
+      capturing = true;
+      try {
+        while (dirty && active && !closing) {
+          dirty = false;
+          const { data } = await session.send('Page.captureScreenshot',{format:'png', optimizeForSpeed:true});
+          latest = rgb565(PNG.sync.read(Buffer.from(data,'base64')));
+          send();
+        }
+      } catch (error) {
+        if (!closing) {
+          log('Capture error', error.message);
+          dirty = true;
+        }
+      } finally {
+        capturing = false;
+      }
+    }
+
+    await observe(page,(saved,language) => {
+      if (language !== lastLanguage) {
+        lastLanguage = language;
+        log('Language', language);
+      }
+      if (!test && saved) {
+        fs.writeFileSync(stateFile+'.tmp',saved,{mode:0o600});
+        fs.renameSync(stateFile+'.tmp',stateFile);
+      }
+      dirty = true;
+      capture();
+    });
     usb = spawn(process.env.PYTHON || 'python3', ['-u',path.join(__dirname,'usb.py'),port], {stdio:['pipe','pipe','inherit']});
     usb.on('error', e => { log(e.message); close(); });
     usb.on('exit', () => { if (!closing) {process.exitCode = 1; close();} });
@@ -126,69 +186,60 @@ async function run() {
     lines.on('line', text => {
       if (text.startsWith('USB ')) {
         active = false;
-        previous = pending = null;
+        previous = pending = latest = null;
         input('cancel');
         log(text);
         return;
       }
-      const [prefix,kind,a,b,c] = text.split(' ');
+      const [prefix,kind,a,b,c,d] = text.split(' ');
       if (prefix !== 'P201') return;
       if (kind === 'READY' && +a === width && +b === height) {
         if (!active) {
-          active = true;
+          active = dirty = true;
+          canMove = d === 'MOVE';
           previous = pending = null;
+          capture();
           log('Device ready. Touch ACK:', c);
         }
       } else if (kind === 'RESYNC') {
         log('Retry requested');
         previous = pending = null;
-        retries++;
+        send();
       } else if (['OK','KEEP'].includes(kind) && pending && +a === pending.seq && +b === pending.crc) {
         previous = pending.pixels;
+        if (kind === 'OK') lastAck = performance.now();
         if (kind === 'OK' && (++sent <= 5 || test || sent % 100 === 0))
-          log('LCD frame', sent, 'CRC', b, 'bytes', pending.length, 'round trip ms', Date.now()-lastSend, 'paint ms', c);
+          log('LCD frame', sent, 'CRC', b, 'bytes', pending.length, 'round trip ms', Date.now()-lastSend, 'paint ms', c, 'decode ms', d);
         pending = null;
+        send();
       } else if (['D','M','U'].includes(kind) && active && !test) {
         input(kind, +a, +b);
         if (kind === 'U') log('Touch completed');
       }
     });
 
-    async function update(force = false) {
-      if (!active || pending) return;
-      const state = await page.evaluate(force => window.takeChange(force), force || !previous);
-      if (state && state.language !== lastLanguage) {
-        lastLanguage = state.language;
-        log('Language', lastLanguage);
+    timer = setInterval(() => {
+      if (pending && Date.now()-lastSend > 1800) {
+        previous = pending = null;
+        log('Frame timeout');
       }
-      if (!test && state && state.saved !== lastState) {
-        fs.writeFileSync(stateFile+'.tmp',state.saved,{mode:0o600});
-        fs.renameSync(stateFile+'.tmp',stateFile);
-        lastState = state.saved;
-      }
-      let pixels = previous;
-      if (state || !pixels) {
-        const { data } = await session.send('Page.captureScreenshot',{format:'png', optimizeForSpeed:true});
-        const next = rgb565(PNG.sync.read(Buffer.from(data,'base64')));
-        if (!previous || !next.equals(previous)) pixels = next;
-      }
-      if (!active || (pixels === previous && Date.now()-lastSend < 900)) return;
-      const packet = encode(pixels,previous,++seq);
-      pending = {seq,pixels,crc:packet.readUInt32LE(12),length:packet.length};
-      lastSend = Date.now();
-      usb.stdin.write(packet);
-    }
+      if (dirty) capture();
+      else send();
+    },250);
 
     log('Waiting for display on',port);
     if (test) {
+      const settled = () => !dirty && !capturing && !pending && latest && previous?.equals(latest);
       async function check(selector, first = false) {
-        const start = Date.now(), count = sent;
         await page.locator(selector).first().waitFor({timeout:2500});
-        while (sent <= count && Date.now()-start < (first ? 12000 : 3200)) {
-          await update(true);
-          await delay(15);
+        const limit = Date.now() + (first ? 12000 : 3200);
+        dirty = true;
+        await capture();
+        while (Date.now() < limit) {
+          if (settled()) return;
+          await delay(5);
         }
-        if (sent === count) throw new Error('No LCD acknowledgement for '+selector);
+        throw new Error('No LCD acknowledgement for '+selector);
       }
       async function tap(action) {
         const button = page.locator('#view [data-do="'+action+'"]').first();
@@ -199,6 +250,10 @@ async function run() {
         await input('U',...xy);
       }
       await check('.tile',true);
+      if (testPerf) {
+        await require('./test_perf.cjs')(page,input,settled,()=>({sent,lastAck}));
+        return;
+      }
       if (testClock) {
         await tap('go:ble');
         await check('[data-do="start:bleScan"]');
@@ -208,7 +263,6 @@ async function run() {
         if (!(await stop.innerText()).endsWith('00:30')) throw new Error('Expected a real-time 30 s timer');
         while (await stop.count()) {
           if (performance.now() - start > 33000) throw new Error('Timer exceeded 33 s');
-          await update();
           await delay(20);
         }
         const elapsed = performance.now() - start;
@@ -242,16 +296,9 @@ async function run() {
       log('USB display verification complete:',sent,'frames');
       return;
     }
-    while (!closing) {
-      if (pending && Date.now()-lastSend > 1800) {
-        previous = pending = null;
-        retries++;
-        log('Frame timeout', retries);
-      }
-      await update();
-      await delay(28);
-    }
+    while (!closing) await delay(100);
   } finally {
+    clearInterval(timer);
     closing = true;
     usb?.stdin.end();
     await browser.close();

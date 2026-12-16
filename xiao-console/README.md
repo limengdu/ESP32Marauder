@@ -16,7 +16,7 @@ To stop a foreground preview server, press `Ctrl+C` in its terminal.
 
 ## 2.01-inch portrait preview
 
-Open [the standalone simulator](pocket/index.html) in a browser, or run the following command from the repository root and open <http://127.0.0.1:8201/>. The device uses a fixed 240 × 296 layout. Click the zoom percentage for a 1:1 pixel view, or open [the display alone](http://127.0.0.1:8201/?screen).
+Open [the standalone simulator](pocket/index.html) in a browser, or run the following command from the repository root and open <http://127.0.0.1:8201/>. The preview uses a fixed 240 × 296 layout with an estimated 70 px corner radius. Click the zoom percentage for a 1:1 pixel view. The [panel output](http://127.0.0.1:8201/?screen) sends the full rectangular pixel area to the physical display.
 
 ```sh
 python3 -m http.server 8201 --bind 127.0.0.1 --directory xiao-console/pocket

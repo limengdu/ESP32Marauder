@@ -12,7 +12,7 @@ const readout = (key, value) => `<div class="readout"><span>${esc(t(key))}</span
 const check = (key, label) => `<button class="check" data-do="toggle:${key}" aria-pressed="${s[key]}">${icon(s[key] ? 'check' : 'box')}${t(label)}</button>`;
 const row = (action, key, sub = '', right = '', prefix = '', disabled = false) =>
   `<button class="row" data-do="${action}" ${disabled?'disabled':''}>${prefix}<span>${esc(t(key))}${sub?`<small>${esc(sub)}</small>`:''}</span>${right ? `<b>${esc(right)}</b>` : ''}${icon('next',14)}</button>`;
-const heading = (title, right, close = 'back') => `<div class="heading">${actionIcon(close,'back','back')}<h1 class="${title.length>23?'long':''}">${esc(title)}</h1>${right}</div>`;
+const heading = (title, right, close = 'back') => `<div class="heading">${actionIcon(close,'back','back')}<h1 class="${title.length>(language?8:18)?'long':''}">${esc(title)}</h1>${right}</div>`;
 const foot = buttons => buttons ? `<div class="actions">${buttons}</div>` : '';
 function frame(title, html, actions = '', right = '', cls = '') {
   return heading(title,right || (s.job && route()!==s.job.page ? actionIcon('resume','wait','resume','green') : actionIcon('home','home','home'))) +
@@ -72,7 +72,7 @@ function bars(value) {
     `<i class="${value>=-90+i*11?'on':''}" style="height:${n}px"></i>`).join('')}</span>`;
 }
 function homeView() {
-  const status = s.job ? `<button class="running" data-do="resume">${icon('wait',13)}${jobTime()}</button>` :
+  const status = s.job ? `<button class="running${s.job.speed>1?' fast':''}" data-do="resume">${icon('wait',13)}${jobTime()}</button>` :
     `${s.linked?icon('bt',14):t('offline')}${s.wifiName?bars(-40):''}`;
   const tile = ([id,tone]) => `<button class="tile" style="--tone:var(--${tone})" data-do="go:${id}">${tileIcon(id)}${t(id)}</button>`;
   return `<div class="status"><span class="time">${time()}</span>${status}<span>86%</span><i class="charge"></i></div>

@@ -11,7 +11,7 @@ The host uses Node.js with `node:zlib.crc32`, the existing Playwright and Chromi
 - Swipe to change launcher pages and swipe right to return. Scroll within longer lists. Tap **All tools** to open the full directory.
 - Swipe left on the first page and select **Device** to switch language or change the clock speed. Timers start at 1× real time. Selecting 5× or 10× adds the multiplier to the timer for the session.
 - Language, font size and saved map points are local to this simulator in `.local/preferences.json`. Exported sample files go to `exports/`.
-- The screen link accepts RGB565 frame changes. The device checks each reconstructed frame against its CRC32 before writing the changed rows to the LCD. It requests a full frame if a check fails. The host accepts touch coordinates inside the display area.
+- The screen link accepts RGB565 frame changes. During scrolling, a device advertising `MOVE` reuses rows from the current frame. The host keeps the latest image while the panel is busy. The device checks each reconstructed frame against its CRC32 before writing changed areas to the LCD and requests a full frame if verification fails.
 
 ## Hardware
 
@@ -30,6 +30,8 @@ The host uses Node.js with `node:zlib.crc32`, the existing Playwright and Chromi
 
 From this directory, activate the local ESP-IDF environment with `get_idf` and verify `idf.py --version`. The verified target is ESP32-C5, ESP-IDF 6.1.1, 8 MB flash and 8 MB PSRAM. Run `python build.py` to stage the C sources in a temporary directory, then run `idf.py -p PORT flash` from the printed build directory. Flashing replaces the installed application. The USB serial port is shared by the flasher and the preview process. Close the running preview before flashing or testing.
 
-Run `node host/test_frame.cjs` to test the transport encoder against the device decoder with the host C compiler. Run `./preview.command PORT --test` for the hardware transfer test. It sends scripted menu gestures in an isolated preview session, verifies acknowledgements for nine frames, checks both language layouts and exits. Finger input and physical panel appearance are checked separately on the display.
+Run `node host/test_frame.cjs` to test the transport encoder against the device decoder with the host C compiler. Run `./preview.command PORT --test` for the hardware transfer test. It sends scripted menu gestures in an isolated preview session and verifies that the panel acknowledges each view in both languages.
+
+Run `./preview.command PORT --test-perf` to measure press feedback, page changes and four one-second drags in **All tools**. Timing starts with a scripted host input and ends at the panel acknowledgement. Finger sensing and physical panel appearance are checked separately on the display.
 
 Run `./preview.command PORT --test-clock` to time a 30-second simulated Bluetooth scan and confirm that the display acknowledges the final frame.

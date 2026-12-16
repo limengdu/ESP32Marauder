@@ -56,10 +56,13 @@ function addScrollMark(container) {
   if (!scroll || scroll.scrollHeight<=scroll.clientHeight+2) return;
   const mark=document.createElement('i');
   mark.className='scroll-mark';
-  const size = Math.max(16,scroll.clientHeight ** 2 / scroll.scrollHeight);
+  const track = Math.min(scroll.clientHeight, 242 - scroll.offsetTop);
+  const range = scroll.scrollHeight - scroll.clientHeight;
+  const size = Math.max(16,track * scroll.clientHeight / scroll.scrollHeight);
   mark.style.height=size+'px';
+  mark.style.top=scroll.offsetTop+'px';
   function sync() {
-    const y=scroll.offsetTop+(scroll.clientHeight-size)*scroll.scrollTop/(scroll.scrollHeight-scroll.clientHeight);
+    const y=(track-size)*scroll.scrollTop/range;
     mark.style.transform='translateY('+y+'px)';
   }
   container.append(mark);
@@ -378,16 +381,19 @@ screenBox.addEventListener('pointerdown',event=>{
 });
 window.addEventListener('pointermove',event=>{
   if (!pointer?.mouse || !pointer.scroll) return;
-  const distance=event.clientY-pointer.y;
-  if (Math.abs(distance)>6) pointer.scroll.scrollTop=pointer.top-distance/zoom;
+  const dx=(event.clientX-pointer.x)/zoom, dy=(event.clientY-pointer.y)/zoom;
+  if (!pointer.axis && Math.max(Math.abs(dx),Math.abs(dy))>6)
+    pointer.axis=Math.abs(dx)>Math.abs(dy)*1.3?'x':'y';
+  if (pointer.axis==='y') pointer.scroll.scrollTop=pointer.top-dy;
 });
 window.addEventListener('pointercancel',()=>pointer=null);
 window.addEventListener('pointerup',event=>{
   if (!pointer) return;
   const dx=(event.clientX-pointer.x)/zoom, dy=(event.clientY-pointer.y)/zoom;
+  const axis=pointer.axis;
   pointer=null;
-  if (Math.max(Math.abs(dx),Math.abs(dy))>10) ignoreClickUntil=performance.now()+250;
-  if (Math.abs(dx)<32 || Math.abs(dx)<Math.abs(dy)*1.3) return;
+  if (axis || Math.max(Math.abs(dx),Math.abs(dy))>10) ignoreClickUntil=performance.now()+250;
+  if (axis==='y' || Math.abs(dx)<32 || Math.abs(dx)<Math.abs(dy)*1.3) return;
   if (route()==='home'&&!sheet.open) act('page:'+(1-s.page));
   else if (dx>0) back();
 });

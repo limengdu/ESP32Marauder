@@ -7,7 +7,7 @@
 #include "freertos/task.h"
 #include <string.h>
 
-enum { DC = 1, CS = 0, CLK = 8, MOSI = 10, SDA = 23, SCL = 24, STRIP = 8 };
+enum { DC = 1, CS = 0, CLK = 8, MOSI = 10, SDA = 23, SCL = 24 };
 static spi_device_handle_t spi;
 static i2c_master_dev_handle_t touch;
 static uint16_t *dma;
@@ -44,6 +44,7 @@ void panel_start(void)
         .mode = 0, .clock_speed_hz = 40000000, .spics_io_num = CS, .queue_size = 1,
     };
     ESP_ERROR_CHECK(spi_bus_add_device(SPI2_HOST, &device, &spi));
+    ESP_ERROR_CHECK(spi_device_acquire_bus(spi, portMAX_DELAY));
     dma = heap_caps_malloc(WIDTH * STRIP * 2, MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL);
     ESP_ERROR_CHECK(dma ? ESP_OK : ESP_ERR_NO_MEM);
     vTaskDelay(pdMS_TO_TICKS(120));
@@ -60,16 +61,23 @@ void panel_start(void)
     vTaskDelay(pdMS_TO_TICKS(20));
 }
 
-void panel_present(const uint16_t *image, const uint16_t *previous)
+void panel_present(const uint16_t *image, const span_t *dirty)
 {
-    for (int y = 0; y < HEIGHT; y += STRIP) {
-        size_t start = WIDTH * y, len = WIDTH * STRIP * 2;
-        if (previous && memcmp(image + start, previous + start, len) == 0) continue;
-        int end = y + STRIP - 1;
-        memcpy(dma, image + start, len);
-        command(0x2a, (uint8_t[]){0, 0, 0, WIDTH - 1}, 4);
+    for (int i = 0; i < STRIPS; ++i) {
+        const int y = i * STRIP, end = y + STRIP - 1;
+        const int x = dirty ? dirty[i].left : 0;
+        const int right = dirty ? dirty[i].right : WIDTH;
+        if (right <= x) continue;
+        const int width = right - x;
+        const uint16_t *src = image + WIDTH * y + x;
+        if (width < WIDTH) {
+            for (int row = 0; row < STRIP; ++row)
+                memcpy(dma + row * width, src + row * WIDTH, width * 2);
+            src = dma;
+        }
+        command(0x2a, (uint8_t[]){0, x, 0, right - 1}, 4);
         command(0x2b, (uint8_t[]){y >> 8, y, end >> 8, end}, 4);
-        command(0x2c, dma, len);
+        command(0x2c, src, width * STRIP * 2);
     }
 }
 
