@@ -5,6 +5,13 @@
 
 enum { TOP = 48, ROW_COUNT = HEIGHT + MENU_ROWS };
 static int bottom = HEIGHT, content;
+typedef struct {
+    int x, y, width, count, length, offset;
+    uint16_t paper, glyph[32], advance[32];
+} label_t;
+static label_t labels[12];
+static unsigned label_count, origin;
+static bool start_animation;
 
 static uint16_t blend(uint16_t source, uint16_t ink, unsigned a)
 {
@@ -16,7 +23,7 @@ static uint16_t blend(uint16_t source, uint16_t ink, unsigned a)
     return __builtin_bswap16((red << 11) | (green << 5) | blue);
 }
 
-static void stamp(uint16_t *pixels, int x, int y, unsigned id, uint16_t color)
+static void stamp(uint16_t *pixels, int x, int y, unsigned id, uint16_t color, int left, int right)
 {
     if (id >= sizeof(glyphs) / sizeof(*glyphs)) return;
     int w = glyphs[id].w, h = glyphs[id].h;
@@ -25,7 +32,7 @@ static void stamp(uint16_t *pixels, int x, int y, unsigned id, uint16_t color)
         if ((unsigned)(y+j) >= ROW_COUNT) continue;
         uint16_t *row = pixels + (y+j)*WIDTH;
         for (int i = 0; i < w; i++) {
-            if ((unsigned)(x+i) >= WIDTH) continue;
+            if (x+i < left || x+i >= right) continue;
             int offset = j*w+i;
             unsigned opacity = (offset & 1) ? a[offset/2] & 15 : a[offset/2] >> 4;
             if (opacity) row[x+i] = blend(row[x+i], color, opacity);
@@ -71,6 +78,8 @@ void menu_paint(uint16_t *pixels, const uint16_t *commands, size_t words)
 {
     if (words < 3 || commands[0] > words || commands[1] > HEIGHT || commands[1] < TOP ||
         commands[2] > MENU_ROWS) return;
+    if (!label_count) start_animation = true;
+    label_count = 0;
     words = commands[0];
     bottom = commands[1];
     content = commands[2];
@@ -82,18 +91,50 @@ void menu_paint(uint16_t *pixels, const uint16_t *commands, size_t words)
             box(pixels, x, y, v[3], v[4], v[5], v[6]);
             i += 7;
         } else if (v[0] == 2) {
-            stamp(pixels, x, y, v[3], v[4]);
+            stamp(pixels, x, y, v[3], v[4], 0, WIDTH);
             i += 5;
-        } else if (v[0] == 3 && v[3] == 224 && (v[4] == 96 || v[4] == 158) &&
-                   x >= 0 && x+224 <= WIDTH && y >= 0 && y+v[4] <= ROW_COUNT) {
-            const uint16_t *src = example + (v[4] == 158 ? 224*96 : 0);
-            for (int j = 0; j < v[4]; j++) {
-                int indent = corner(j, v[4], 8, false);
-                memcpy(pixels+(y+j)*WIDTH+x+indent, src+224*j+indent, (224-2*indent)*2);
+        } else if (v[0] == 3 && i+6+2*v[4] <= words && v[4] <= 32 &&
+                   x >= 0 && x+v[3] <= WIDTH && y >= HEIGHT && y+18 <= ROW_COUNT &&
+                   label_count < sizeof(labels)/sizeof(*labels)) {
+            label_t *label = labels + label_count++;
+            *label = (label_t){.x=x, .y=y, .width=v[3], .count=v[4], .paper=v[5], .offset=-1};
+            for (int j=0; j<label->count; j++) {
+                label->glyph[j] = v[6+j*2];
+                label->advance[j] = v[7+j*2];
+                label->length += label->advance[j];
             }
-            i += 5;
+            i += 6+2*label->count;
         } else break;
     }
+}
+
+// Clip to the name column. Sampling updates can repaint a row during travel.
+bool menu_animate(uint16_t *pixels, int scroll, unsigned ms)
+{
+    bool changed = false;
+    if (start_animation) { origin = ms; start_animation = false; }
+    for (unsigned i=0; i<label_count; i++) {
+        label_t *label = labels+i;
+        int y = label->y-HEIGHT-scroll;
+        if (y+18 <= 0 || y >= bottom-TOP) continue;
+        int distance = label->length-label->width;
+        if (distance < 0) distance = 0;
+        int half = 1000 + distance*40;
+        int phase = (ms-origin) % (2*half);
+        int offset = (phase%half - 1000)/40;
+        if (offset < 0) offset = 0;
+        if (phase >= half) offset = distance-offset;
+        if (label->offset == offset) continue;
+        label->offset = offset;
+        changed = true;
+        box(pixels,label->x,label->y,label->width,18,0,label->paper);
+        int x = label->x-offset;
+        for (int j=0; j<label->count; j++) {
+            stamp(pixels,x-1,label->y,label->glyph[j],0xf7df,label->x,label->x+label->width);
+            x += label->advance[j];
+        }
+    }
+    return changed;
 }
 
 void menu_row(uint16_t *dst, const uint16_t *pixels, int count, int y, int scroll)

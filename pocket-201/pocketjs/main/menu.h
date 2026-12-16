@@ -5,4 +5,5 @@
 
 enum { MENU_ROWS = 3200 };
 void menu_paint(uint16_t *pixels, const uint16_t *commands, size_t words);
+bool menu_animate(uint16_t *pixels, int scroll, unsigned ms);
 void menu_row(uint16_t *dst, const uint16_t *pixels, int count, int y, int scroll);

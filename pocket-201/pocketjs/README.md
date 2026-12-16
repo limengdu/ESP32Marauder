@@ -1,21 +1,42 @@
-# PocketJS touch prototype for the XIAO ESP32-C5
+# PocketJS on the XIAO ESP32-C5
 
-This firmware runs the launcher on the 240 × 296 ST7789 with CST816D touch. It uses the [same wiring](../README.md#hardware) as the USB preview. Each of the twelve cards opens its own bilingual view, using the data model, view templates and controls from the [handheld preview](../../xiao-console/pocket/). The two launcher pages and their menus run on the board. Wi-Fi starts in the off state.
+The bilingual launcher runs on the 240 × 296 ST7789 with CST816D touch. The [wiring](../README.md#hardware) matches the USB preview. The device reads its local hardware, its own Wi-Fi connection and optional GPS input over USB. The [browser simulator](../../xiao-console/pocket/) is a separate application with example data.
 
-The cards use simulated data. The Wi-Fi form in the pull panels controls the real station. The monitor keeps input in a local demo log. Table exports open a sample view and file actions show a summary. Map records, history and sample results live in RAM. The [USB preview](../README.md) supports browser downloads.
+## Card data
+
+| Card | Source and scope |
+| --- | --- |
+| My Wi-Fi | Networks joined on this boot. The most recent 12 name and band pairs are kept in RAM. Rows distinguish the active connection from the last reading. |
+| Dual band | Latest available reading for each band in the connection history. Each reading comes from a separate connection. |
+| Signal map | Select a grid cell and tap **Record** to store the current connection’s signal level there. The grid resets when the link changes or drops. |
+| Motion | Availability status only. Motion sensing is unavailable. |
+| Bluetooth | The chip capability comes from the hardware feature flags. The Bluetooth service is disabled. |
+| Tools | Directory of local pages and shortcuts for connection settings, clock and language. |
+| Signal | Up to 60 readings from the current connection at about one per second, with minimum and maximum values in dBm. **Restart chart** clears the window. |
+| Local IP | IP address, gateway and subnet mask for the device’s own connection. |
+| GPS | Current validated USB fix, or a waiting state. |
+| Capture | Availability status only. Packet capture is unavailable. |
+| Event log | USB connection, received byte count, clock sync count and the last 30 status events with time since boot. **Clear** clears the event list. |
+| Device | Measured BAT voltage, estimated charge, uptime, USB state, free memory, chip revision and display size. |
+
+## Navigation
 
 - Swipe horizontally to change pages. A 72-pixel drag switches pages by default. A quick flick can be as short as 26 pixels. The standard setting uses a 120-pixel drag.
-- Pull down from either launcher page for **Quick controls**. Tap the Wi-Fi row for connection settings, the language tile to change language, **All tools** for the directory or the charge bar for **Device**.
+- Pull down from either launcher page for **Quick controls**. Tap the Wi-Fi row for connection settings, the language tile to change language, **Tools** for the directory or the charge bar for **Device**.
 - Swipe up from the launcher for **Settings**. Open **Wi-Fi**, change **Language**, tap **Page swipe** to toggle Short or Standard, or open **Clock** to adjust the time. Language and swipe distance are saved on the device. An 18-pixel drag in the opposite direction dismisses a panel, starting anywhere on it. Drag the top handle down to close **Settings** or the bottom handle up to close **Quick controls**. A 10-pixel drag from the handle, a quick flick in the same direction or a tap on the handle closes the panel. Panel opening uses a 54-pixel drag or a 22-pixel flick.
-- Open **Wi-Fi scan** to browse the sample list. The fixed top row holds **All**, **2.4G**, **5G** and search. The magnifier turns blue while a text filter is active. Tap the gear beside **Start scan** for options. Swipe right to go back.
-- Open **All tools** to scroll the directory. Swipe right or tap the top-left arrow to go back. Tap the house to return to the launcher.
-- Open **Device** at the bottom right of page two. Tap **English** or **简体中文** beside the simulation speed to switch language. The default simulation speed is **1×**. The task indicator at the top of the launcher returns to the current task. The device remembers the selection across restarts. A new installation starts in English.
+- Open **My Wi-Fi** and use **All**, **2.4G**, **5G** and the magnifier to filter this session’s connections. Tap a row for details. Long network names scroll in their column. Tap the gear to view or clear history. Swipe right to return.
+- Open **Tools** to scroll the directory. Swipe right or tap the top-left arrow to go back. Tap the house to return to the launcher.
+- Open **Device** at the bottom right of page two. Scroll to the language and clock shortcuts.
 - The launcher uses the [single-cell voltage curve](../README.md#battery-estimate-and-bat-voltage) through 3.945 V and scales its upper range to a 4.116 V full reference for this board. A small deadband keeps readings stable near full charge. **Device** shows BAT voltage. USB charging and current draw affect the estimate.
-- The time of day starts at `--:--` after a cold boot. Use **+ 1 h** and **+ 1 m** in **Settings → Clock**, or connect the original board to the Mac and double-click [sync.command](sync.command) to set local time. The serial command is `THHMMSS` followed by a newline. Timers use elapsed hardware time independently of this setting.
+- The time of day starts at `--:--` after a cold boot. Use **+ 1 h** and **+ 1 m** in **Settings → Clock**, or connect the original board to the Mac and double-click [sync.command](sync.command) to set local time. The serial command is `THHMMSS` followed by a newline. Uptime uses the hardware timer independently of the clock.
 
 ## Wi-Fi
 
 Open **Wi-Fi** from either panel. Tap **Network name**, enter the name, tap **Next**, enter the password, then tap **Done** and **Connect**. The keyboard supports printable ASCII, including spaces. **ABC** changes letter case, **123** opens numbers, and **#+=** opens additional symbols. The connection form accepts network names up to 32 bytes and personal WPA2/WPA3 passphrases of 8–63 characters. The status changes to **Connected** after the station receives an IP address. **Cancel** stops an attempt and **Disconnect** stops an active session. The driver uses RAM storage. Enter the passphrase again after a reboot or disconnect.
+
+## USB position input
+
+Send newline-delimited NMEA GGA sentences from a GPS receiver through the USB serial port. The receiver input accepts GP and GN talker IDs, UTC time, valid coordinates, fix qualities 1 through 5, a positive satellite count and the NMEA checksum. Altitude in metres is optional. A rejected GGA sentence, USB disconnection or five seconds without a new fix clears the displayed coordinates. The current fix lives in RAM.
 
 ## Isolated build
 
@@ -38,13 +59,20 @@ python -m esptool --chip esp32c5 -p PORT -b 460800 --after watchdog-reset write-
 
 ## Display and tests
 
-PocketJS handles navigation, layout and touch. The build extracts the interactive preview templates from `xiao-console/pocket` and bakes glyphs, icons and the example map layers in an offline browser. The card renderer sends drawing commands and uses matching touch regions. The C display adapter caches the fixed header, actions and scrollable content separately in PSRAM. Scrolling changes the visible row offset. The application and host use the same 30 Hz cadence.
+PocketJS handles navigation, layout and touch. The build reuses the icon paths and color tokens from `xiao-console/pocket` and bakes glyphs and icons in an offline browser. The on-device controller is `preview.js`. The card renderer sends drawing commands and uses matching touch regions. The C display adapter caches the fixed header, actions and scrollable content separately in PSRAM. Scrolling changes the visible row offset. The application and host use the same 30 Hz cadence.
 
-The build runs the battery, page-turn, panel gestures, bilingual navigation, task timing and keyboard checks in `controls.test.ts`. Pass `--bench` to test the firmware with scripted contacts. This mode keeps language and swipe preferences in memory. Collect the serial stream after boot. Each `CHECK` records a route and position, and each `IMAGE` contains 296 run-length encoded RGB565 rows. The sequence visits both launcher pages and all twelve cards, dismisses Quick controls twice, switches language and tests the Wi-Fi sample filters, details and duration selector. `BENCH` measures display transfers. `TIMER` records elapsed time from the first displayed countdown frame. Build with the default options and flash the resulting application for manual touch.
+The build runs `controls.test.ts` for battery estimates, gestures, keyboard coverage, bilingual navigation, connection transitions, filtering, long labels, map records and event clearing. The test inputs stay on the build host. Run the USB parser tests with the host C compiler.
+
+```sh
+cc -std=c11 -Wall -Werror main/position.c position_test.c -o /private/tmp/pocket-position-test
+/private/tmp/pocket-position-test
+```
+
+Pass `--bench` to exercise the firmware with scripted contacts. This mode keeps language and swipe preferences in memory. Collect the serial stream after boot. Each `CHECK` records a route and position, and each `IMAGE` contains 296 run-length encoded RGB565 rows. The sequence visits both launcher pages and all twelve cards, dismisses Quick controls, switches language and tests network filters, search, settings and return navigation. `BENCH` measures display transfers. Build with the default options for manual touch.
 
 ## Previous PocketJS launcher on this Mac
 
-Double-click [previous.command](previous.command) to restore the local application and partition table for `d8a3e6b`, then synchronize the clock. Run `./previous.command --check` for a read-only verification of the archive, board identity and serial port availability.
+Double-click [previous.command](previous.command) to restore the local application and partition table for the simulator-based launcher at `c7c3c60`, then synchronize the clock. Run `./previous.command --check` for a read-only verification of the archive, board identity and serial port availability.
 
 ## Return to the USB preview on this Mac
 

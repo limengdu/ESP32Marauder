@@ -1,9 +1,10 @@
 import { createSignal, For, Show } from "solid-js";
 import { Image, Text, View } from "@pocketjs/framework/solid/components";
+import { getOps } from "@pocketjs/framework/host";
 import { keymap } from "./catalog.ts";
 
 type NetworkPort = {
-  networkState:number, networkAction:number, networkName:string, networkKey:string
+  second:number, networkState:number, networkAction:number, networkName:string, networkKey:string
 };
 
 export function networkPanel(board:NetworkPort, t:(id:string)=>string) {
@@ -15,7 +16,31 @@ export function networkPanel(board:NetworkPort, t:(id:string)=>string) {
   const [invalid,setInvalid] = createSignal(false);
   const active = ()=>state()===1 || state()===2;
   const status = ()=>t(invalid()?"badKey":["netOff","joining","online","failed","unavailable"][state()]);
-  const tail = (v:string)=>v.length>13?"…"+v.slice(-12):v;
+  const [offset,setOffset] = createSignal(0);
+  let previous="", start=0, overflow=0;
+  function update(visible:boolean) {
+    setState(board.networkState);
+    if(!visible || field()) {
+      previous="";
+      setOffset(0);
+      return;
+    }
+    if(previous!==name()) {
+      previous=name();
+      start=board.second;
+      overflow=Math.max(0,Math.ceil(getOps().measureText(previous,2))-178);
+    }
+    if(!previous || !overflow) { setOffset(0); return; }
+    const half=1+overflow/25;
+    const phase=(board.second-start)%(2*half);
+    const shift=Math.max(0,Math.round((phase%half-1)*25));
+    setOffset(phase<half?shift:overflow-shift);
+  }
+  function inputTail() {
+    let text=name();
+    while(text && getOps().measureText(text,1)>140) text=text.slice(1);
+    return text;
+  }
   const masked = ()=>"*".repeat(Math.min(password().length,12));
   function edit(id:number) {
     setInvalid(false);
@@ -68,7 +93,9 @@ export function networkPanel(board:NetworkPort, t:(id:string)=>string) {
             <Text class="text-sm font-bold" style={{textColor:state()===2?"#51e2af":invalid()||state()>=3?"#ffb455":"#afbdcd"}}>{status()}</Text>
           </View>
           <View class="absolute left-[8] top-[92] w-[224] h-[45] rounded-xl items-center px-3 justify-between" style={{bgColor:"#10151c"}}>
-            <Text class="text-base text-white">{name()?tail(name()):t("networkName")}</Text>
+            <View class="relative w-[178] h-[26] overflow-hidden items-center">
+              <Text class="absolute left-0 w-[640] text-base text-white" style={{translateX:-offset()}}>{name()||t("networkName")}</Text>
+            </View>
             <Text class="text-lg" style={{textColor:"#51c8ff"}}>{active()?"":"›"}</Text>
           </View>
           <View class="absolute left-[8] top-[143] w-[224] h-[45] rounded-xl items-center px-3 justify-between" style={{bgColor:"#10151c"}}>
@@ -81,7 +108,7 @@ export function networkPanel(board:NetworkPort, t:(id:string)=>string) {
         </Show>
         <Show when={!!field()}>
           <View class="absolute left-[6] top-[48] w-[228] h-[44] items-center justify-between rounded-xl px-2" style={{bgColor:"#10151c"}}>
-            <Text class="text-sm text-white">{field()===1?tail(name())+"|":masked()+"|"}</Text>
+            <Text class="text-sm text-white">{field()===1?inputTail()+"|":masked()+"|"}</Text>
             <Text class="text-sm font-bold" style={{textColor:"#51c8ff"}}>{field()===1?t("next"):t("done")}</Text>
           </View>
           <Image class="absolute left-0 top-[96] w-[256] h-[128]" src={["keys0.png","keys1.png","keys2.png","keys3.png"][layout()]}/>
@@ -98,7 +125,7 @@ export function networkPanel(board:NetworkPort, t:(id:string)=>string) {
     );
   }
   return { Panel, tap, field, clear, edit, status, active,
-    summary: ()=>t(["netOff","joining","online","netOff","unavailable"][state()]),
+    summary: ()=>t(["netOff","joining","online","failed","unavailable"][state()]),
     title: ()=>t(["network","networkName","password"][field()]),
-    update: ()=>setState(board.networkState) };
+    update };
 }

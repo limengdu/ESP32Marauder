@@ -59,13 +59,12 @@ bool bench_input(int *x, int *y)
     if (step >= 770 && step <= 775) { *x=120; *y=9+2*(step-770); return true; }
     if (step == 792 || step == 793) { *x=53; *y=76; return true; }
     if (step == 810 || step == 811) { *x=147; *y=28; return true; }
-    if (step == 825 || step == 826) { *x=104; *y=72; return true; }
+    if (step == 825 || step == 826) { *x=196; *y=27; return true; }
     if (step == 842 || step == 843) { *x=34; *y=27; return true; }
     if (step == 856 || step == 857) { *x=200; *y=260; return true; }
-    if (step == 870 || step == 871) { *x=83; *y=100; return true; }
-    if (step == 885 || step == 886) { *x=87; *y=117; return true; }
-    if (step == 900 || step == 901) { *x=123; *y=260; return true; }
-    if (step == 915 || step == 916) { *x=97; *y=259; return true; }
+    if (step == 870 || step == 871) { *x=94; *y=260; return true; }
+    if (step == 890 || step == 891) { *x=34; *y=27; return true; }
+    if (step == 912 || step == 913) { *x=204; *y=27; return true; }
     return false;
 }
 
@@ -120,10 +119,11 @@ void bench_frame(JSContext *js, JSValue board, int64_t started)
         case 767: image="translated"; break;
         case 806: image="other"; break;
         case 822: image="band"; break;
-        case 839: image="details"; break;
+        case 839: image="search"; break;
         case 867: image="options"; break;
-        case 882: image="duration"; break;
-        case 932: image="timer"; break;
+        case 885: image="network"; break;
+        case 905: image="return"; break;
+        case 932: image="finish"; break;
     }
     if (image) {
         JSValue value = JS_GetPropertyStr(js, board, "screen");
@@ -140,22 +140,6 @@ void bench_frame(JSContext *js, JSValue board, int64_t started)
         JS_FreeValue(js, value);
     }
     if (image) dump(image);
-    if (step >= 917) {
-        static int64_t timer_start;
-        static int last = -1;
-        JSValue value = JS_GetPropertyStr(js, board, "remaining");
-        int32_t left = -1;
-        JS_ToInt32(js, &left, value);
-        JS_FreeValue(js, value);
-        if (left != last) {
-            layers_wait();
-            const int64_t now = esp_timer_get_time();
-            if (!timer_start) timer_start = now;
-            printf("TIMER left=%ld elapsed_ms=%ld\n", (long)left, (long)((now-timer_start)/1000));
-            if (last>0 && !left) puts("BENCH done");
-            last = left;
-        }
-        if (step==950 && last==0) puts("BENCH done without timer");
-    }
+    if (step == 934) puts("BENCH done");
     step++;
 }

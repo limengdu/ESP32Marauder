@@ -17,21 +17,21 @@ function cachedBrowser() {
   }
   throw new Error('No cached Chromium for Playwright');
 }
-const bundle = fs.readFileSync(path.join(root,'index.html'),'utf8');
-const labels = JSON.parse(bundle.match(/const labels = (.*);/)[1]);
-const keys = JSON.parse(bundle.match(/const allTools = (\[[^\]]+\]);/)[1].replaceAll("'",'"'));
-const curve = JSON.parse(bundle.match(/const chargeCurve = (\[[^\]]+\]);/)[1]);
+const words = require('./app/labels.json');
+const captions = {...words,...require('./cards.json')};
+const keys = ['wifi','dual','map','signal','lan','gps','console','device','network','clock','language'];
+const curve = [3306,3687,3741,3775,3793,3821,3884,3945,4008,4086,4177];
 
 async function generate() {
   const browser = await cachedBrowser().launch();
   try {
     const context = await browser.newContext({ viewport:{width:240,height:296}, offline:true });
     const page = await context.newPage();
-    await page.goto(require('node:url').pathToFileURL(path.join(root,'index.html')).href+'?screen');
+    await page.addStyleTag({content:fs.readFileSync(path.join(root,'pocket.css'),'utf8')});
     const source = fs.readFileSync(path.join(root,'icons.js'),'utf8');
-    const {previewModule,bakeMenu} = require('./preview.cjs');
-    fs.writeFileSync(path.join(app,'preview.js'),previewModule(root,bundle));
-    await bakeMenu(page,source,labels,app,process.argv[3],bundle);
+    const {bakeMenu} = require('./preview.cjs');
+    fs.copyFileSync(path.join(__dirname,'preview.js'),path.join(app,'preview.js'));
+    await bakeMenu(page,source,captions,app,process.argv[3]);
     const drawings = require('node:vm').runInNewContext(source+'; [...tiles.map(([key,tone])=>[key,tone,tileIcon(key)]),["home","white",icon("home",18)],["language","purple",icon("language",24)],["clock","orange",icon("wait",24)],["swipe","aqua",icon("swipe",24)]]');
     const icons = await page.evaluate(async tiles => {
       const styles = getComputedStyle(document.documentElement);
@@ -76,10 +76,7 @@ async function generate() {
       return canvas.toDataURL().split(',')[1];
     }),keymap);
     keyboards.forEach((data,i)=>fs.writeFileSync(path.join(app,'keys'+i+'.png'),Buffer.from(data,'base64')));
-    const words = Object.fromEntries([...keys,...tiles.map(t=>t.key),'batVoltage','language','start','stop']
-      .map(k=>[k,labels[k]]));
-    Object.assign(words,require('./app/labels.json'));
-    const code = {tiles,keys,words,curve,keymap};
+    const code = {tiles,keys,words,curve,keymap,captions};
     fs.writeFileSync(path.join(app,'catalog.ts'),Object.entries(code)
       .map(([name,value])=>'export const '+name+' = '+JSON.stringify(value)+';').join('\n')+'\n');
     fs.writeFileSync(path.join(app,'fonts.json'),JSON.stringify({

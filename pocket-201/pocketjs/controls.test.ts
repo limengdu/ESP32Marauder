@@ -50,99 +50,99 @@ assert.equal(panelCommit(false,8,600,false),false);
 assert.equal(panelCommit(false,-50,600,true),false);
 assert.equal(panelCommit(true,18,600,false),false);
 
-const actions:Record<string,string[]>={
-  wifi:["go:wifiOptions","edit:search:search","set:band:5","detail:0"],
-  dual:["band:2.4","baseline","choose:duration"],
-  map:["grid","go:mapSetup","go:plot"], motion:["choose:motionMode","choose:motionTarget"],
-  ble:["choose:duration","beacon:0"], tools:["go:wifiBasic","go:deviceControl","go:console"],
-  signal:["choose:target","start:signalFindWifi"], lan:["toggle:consent","go:lanList"],
-  gps:["choose:gpsState","start:gpsLive"], capture:["choose:packetMode","choose:duration"],
-  console:["go:logSettings","history","edit:command:input"], device:["language","choose:speed","go:deviceControl"]
-};
 for (const language of [0,1]) {
-  const clock={language,mv:4116,second:10,minute:850};
-  const ui=preview(clock,()=>{clock.language=1-clock.language;});
-  function paint() {
+  const stats={usb:true,rx:0,syncs:0,internal:4096,psram:8192,revision:101,ble:true};
+  const board={language,mv:-1,level:-1,second:0,minute:-1,networkState:0,stats,
+    link:null as null|{name:string,band:string,rssi:number,channel:number,ip:string,mask:string}};
+  const ui=preview(board,()=>{ board.language=1-board.language; });
+  function draw() {
     const buffer=ui.tick(true,false);
     assert.ok(buffer,ui.id);
-    const data=new Uint16Array(buffer);
-    assert.ok(data[0]>3 && data[0]<data.length-7 && data[1]>=48 && data[1]<=296 && data[2]<=3200);
+    const words=new Uint16Array(buffer);
+    assert.ok(words[0]<words.length && words[0]>3);
+    assert.ok(words[1]>=48 && words[1]<=296 && words[2]<=3200);
+    const sizes=[];
+    for(let i=3;i<words[0];) {
+      const op=words[i];
+      assert.ok(op===1 || op===2 || op===3);
+      if(op===3) sizes.push(words[i+4]);
+      i+=op===3?6+2*words[i+4]:op===2?5:7;
+      assert.ok(i<=words[0]);
+    }
+    return sizes;
   }
+  const actions=()=>ui.actions.map(item=>item.action);
   function tap(action:string) {
-    const item=ui.actions.find(b=>b.action===action);
-    assert.ok(item,ui.id+" "+action);
-    const y=item.y+item.h/2;
-    if (item.y>=296) ui.offset=Math.min(ui.limit,Math.max(0,item.y-296-30));
-    ui.tap(item.x+item.w/2,item.y>=296?y-296+48-ui.offset:y);
-    paint();
+    const hit=ui.actions.find(item=>item.action===action);
+    assert.ok(hit,ui.id+" "+action);
+    if(hit.y>=296) ui.offset=Math.max(0,Math.min(ui.limit,hit.y-296));
+    const y=hit.y<296?hit.y:hit.y-296+48-ui.offset;
+    return ui.tap(hit.x+hit.w/2,y+hit.h/2);
   }
-  function open(id:string) { ui.enter(id); paint(); }
   assert.equal(tiles.length,12);
-  for(const {key} of tiles) {
-    open(key);
-    assert.equal(ui.id,key);
-    for(const expected of actions[key]) assert.ok(ui.actions.some(b=>b.action===expected),key+" "+expected);
-    assert.equal(ui.back(),"back");
+  for(const tile of tiles) {
+    ui.enter(tile.key);
+    assert.deepEqual(draw(),[]);
+    assert.ok(!actions().some(a=>/^(detail|start|beacon|cell|record)/.test(a)));
+    if(["ble","motion","capture","gps"].includes(tile.key)) assert.deepEqual(actions(),["back","home"]);
+    if(["wifi","lan","map","signal","dual"].includes(tile.key)) assert.equal(tap("network"),"network");
     ui.leave();
   }
-  open("tools");
-  const directory=ui.actions.filter(b=>b.action.startsWith("go:"));
-  assert.equal(directory.length,16);
-  for (const item of directory) {
-    tap(item.action);
-    assert.equal(ui.id,item.action.slice(3));
-    if (["wifiBasic","wifiLists","radioControl","deviceControl","detectors"].includes(ui.id)) {
-      const parent=ui.id;
-      const children=ui.actions.filter(a=>a.action.startsWith("go:"));
-      for(const child of children) {
-        tap(child.action);
-        if (ui.id!==parent) {ui.back();paint();}
-        assert.equal(ui.id,parent);
-      }
-    }
-    ui.back();paint();
-    assert.equal(ui.id,"tools");
+  ui.enter("wifi");
+  draw();
+  board.second=30;
+  assert.equal(ui.tick(true,false),undefined);
+  assert.ok(!actions().includes("detail:0"));
+  const link={name:"<>&"+"W".repeat(29),band:"5G",rssi:-50,channel:36,ip:"192.0.2.1",mask:"255.255.255.0"};
+  board.link=link;
+  board.networkState=1;
+  assert.deepEqual(draw(),[]);
+  board.networkState=2;
+  assert.deepEqual(draw(),[32]);
+  tap("band:2.4G");
+  assert.deepEqual(draw(),[]);
+  tap("band:5G");
+  assert.deepEqual(draw(),[32]);
+  tap("search");draw();
+  tap("type:x");draw();
+  tap("type:accept");draw();
+  assert.ok(!actions().includes("detail:0"));
+  tap("clearSearch");draw();
+  tap("detail:0");draw();
+  assert.equal(ui.id,"detail");
+  ui.back();draw();
+  ui.enter("map");draw();
+  assert.ok(!actions().includes("clearGrid"));
+  tap("cell:7");draw();
+  tap("record");draw();
+  assert.ok(actions().includes("clearGrid"));
+  board.link={...link,rssi:-42};
+  draw();
+  assert.ok(actions().includes("clearGrid"));
+  board.link={...link,name:"short"};
+  draw();
+  assert.ok(!actions().includes("clearGrid"));
+  ui.enter("signal");draw();
+  for(let i=0;i<75;i++) {
+    board.second++;
+    board.link={...board.link!,rssi:-36-i%40};
+    draw();
   }
-  ui.leave();
-  open("wifi");
-  const toolbar=ui.actions.filter(a=>a.y<48);
-  assert.deepEqual(toolbar.map(a=>a.action),["set:band:all","set:band:2.4","set:band:5","edit:search:search"]);
-  const footer=ui.actions.filter(a=>a.y>=ui.bottom && a.y<296);
-  assert.deepEqual(footer.map(a=>a.action),["start:wifiScan","go:wifiOptions"]);
-  assert.ok(footer[0].x+footer[0].w<=footer[1].x);
-  const visibleRows=()=>ui.actions.filter(a=>a.action.startsWith("detail:") && a.y+a.h<=296+ui.bottom-48);
-  assert.equal(visibleRows().length,4);
-  ui.offset=ui.limit;
-  tap("set:band:2.4");
-  assert.equal(ui.offset,0);
-  assert.ok(!ui.actions.some(a=>a.action==="detail:0"));
-  tap("set:band:5");
-  assert.ok(!ui.actions.some(a=>a.action==="detail:1"));
-  assert.equal(visibleRows().length,4);
-  tap("detail:0");tap("select:0");ui.back();paint();
-  tap("go:wifiOptions");
-  assert.equal(ui.id,"wifiOptions");
-  assert.ok(!ui.actions.some(a=>a.action==="wifiCsv"));
-  tap("choose:duration");tap("set:duration:30");tap("back");
-  tap("start:wifiScan");
-  assert.deepEqual(ui.actions.filter(a=>a.y>=ui.bottom && a.y<296).map(a=>a.action),["stop","go:wifiOptions"]);
-  assert.equal(ui.remaining,30);
-  clock.second+=29.99;paint();assert.equal(ui.remaining,1);
-  clock.second=40;paint();assert.equal(ui.remaining,0);
-  tap("edit:search:search");tap("type:x");tap("accept");
-  assert.ok(!ui.actions.some(a=>a.action.startsWith("detail:")));
-  tap("edit:search:search");tap("type:erase");tap("accept");
-  assert.equal(visibleRows().length,4);
-  assert.equal(ui.back(),"back");
-  ui.leave();
-  open("device");tap("language");
-  assert.equal(clock.language,1-language);
-  ui.leave();
-  open("map");tap("grid");tap("go:plot");tap("zoomMap");ui.back();paint();
-  tap("survey");tap("start:listen");tap("record");tap("stop");
-  ui.leave();
-  open("motion");tap("start:motionStart");clock.second+=31;paint();tap("stop");
-  ui.leave();
-  open("gps");tap("start:gpsLive");tap("stop");
-  ui.leave();
+  board.networkState=0;
+  assert.deepEqual(draw(),[]);
+  assert.ok(!actions().includes("restart"));
+  board.link=null;
+  ui.enter("wifi");
+  assert.deepEqual(draw(),[32]);
+  tap("go:linkOptions");draw();
+  tap("clearHistory");draw();
+  tap("back");draw();
+  assert.ok(!actions().includes("detail:0"));
+  ui.enter("console");draw();
+  tap("clearLog");draw();
+  assert.ok(!actions().includes("clearLog"));
+  ui.enter("device");draw();
+  tap("language");draw();
+  assert.equal(board.language,1-language);
 }
+console.log("Controls and device data tests passed");

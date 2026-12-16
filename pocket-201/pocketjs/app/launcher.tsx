@@ -12,7 +12,7 @@ const W = 240, H = 296, TOP = 48;
 const white = "#f5f8fc", gray = "#afbdcd", blue = "#51c8ff", green = "#51e2af";
 const labels: Record<string,string[]> = words;
 const pad = (n:number) => n < 10 ? "0"+n : ""+n;
-const board = { mv:-1, second:0, minute:-1, remaining:0, language:1, screen:"home", x:0, y:0, slide:0, route:0, parent:0, pressed:-1, slot:0, paint:null as ArrayBuffer|null,
+const board = { mv:-1, second:0, minute:-1, link:null, stats:null, language:1, screen:"home", x:0, y:0, slide:0, route:0, parent:0, pressed:-1, slot:0, paint:null as ArrayBuffer|null,
   pull:0, shortSwipe:1, level:-1, networkAction:0, networkName:"", networkKey:"", networkState:0 };
 (globalThis as typeof globalThis & { pocketBoard: typeof board }).pocketBoard = board;
 
@@ -28,13 +28,13 @@ export default function Launcher() {
   const setPressed = (id:number)=>{ board.pressed=id; };
   let prime=0;
   const layer = (id:string)=>id==="home"?0:id==="preview"?1:id==="quick"?3:id==="settings"?4:2;
-  const [volts,setVolts] = createSignal("—");
   const [level,setLevel] = createSignal(-1);
   const [clock,setClock] = createSignal("--:--");
-  const [taskTime,setTaskTime]=createSignal("");
   const panels=preview({
     get language(){return board.language;}, get mv(){return board.mv;},
-    get second(){return board.second;}, get minute(){return board.minute;}
+    get second(){return board.second;}, get minute(){return board.minute;},
+    get level(){return board.level;}, get stats(){return board.stats;},
+    get networkState(){return board.networkState;}, get link(){return board.link;}
   },toggleLanguage);
   const page = createScroller({ max:()=>W, extent:()=>W, overscroll:18 });
   const pull = createScroller({ max:()=>H, extent:()=>H, overscroll:0 });
@@ -80,12 +80,12 @@ export default function Launcher() {
   function tap(x:number,y:number) {
     if (closing || hiding || blocked || !tapReady) return;
     if (screen()==="home") {
-      if (y<TOP-8 && panels.task) {open(panels.task);return;}
       if (y>=270) { page.scrollTo(x<120?0:W); return; }
       const id = tileAt(x,y);
       if (id>=0) open(tiles[id].key);
     } else if (screen()==="preview") {
       const result=panels.tap(x,y);
+      if (result==="network" || result==="clock") { open(result); return; }
       if (result==="home") routes.length=1;
       if (result==="home" || result==="back") back();
     } else if (panelHandle(screen(),y,true)) {
@@ -197,7 +197,7 @@ export default function Launcher() {
   });
   onFrame(()=>{
     page.step(); list.step(); slide.step(); pull.step();
-    wifi.update();
+    wifi.update(screen()==="network");
     setShortSwipe(!!board.shortSwipe);
     if (hiding && pull.offset()<=0.5) {
       hiding=false;
@@ -214,13 +214,13 @@ export default function Launcher() {
     if (lastMv!==board.mv) {
       lastMv=board.mv;
       setLevel(estimate(lastMv,level()));
-      setVolts(lastMv<0?"—":(lastMv/1000).toFixed(2)+" V");
     }
     if (lastMinute!==board.minute) {
       lastMinute=board.minute;
       setClock(lastMinute<0?"--:--":pad(Math.floor(lastMinute/60))+":"+pad(lastMinute%60));
     }
     if (language()!==board.language) setLanguage(board.language);
+    board.level=level();
     const active=screen()==="preview";
     board.paint=panels.tick(active,!!axis) || null;
     if (active) {
@@ -230,10 +230,6 @@ export default function Launcher() {
       }
       panels.offset=Math.round(list.offset());
     }
-    board.remaining=Math.max(0,panels.remaining);
-    const left=board.remaining;
-    setTaskTime(panels.task?(left?pad(Math.floor(left/60))+":"+pad(left%60):"·"):"");
-    board.level=level();
     board.pull=Math.round(pull.offset());
     board.screen=active?panels.id:screen();
     board.route=layer(screen());
@@ -268,7 +264,6 @@ export default function Launcher() {
     <View class="w-full h-full overflow-hidden bg-black">
       <View class="absolute top-0 left-0 w-[240] h-[40]">
         <Text class="absolute left-[42] top-[13] text-sm font-bold text-white">{clock()}</Text>
-        <Text class="absolute left-[89] top-[15] text-xs" style={{textColor:green}}>{taskTime()}</Text>
         <View class="absolute right-[42] top-[13] h-[20] flex-row items-center gap-1">
           <Text class="text-sm font-bold text-white">{level()<0?"—":"≈"+level()+"%"}</Text>
           <View class="w-[18] h-[10] rounded-[3px]" style={{borderWidth:1,borderColor:gray}}>
@@ -283,7 +278,7 @@ export default function Launcher() {
               style={{insetL:8+i()%2*115+Math.floor(i()/6)*W,insetT:Math.floor(i()%6/2)*78,
                 radius:i()%6>=4?20:14,bgColor:tile.bg}}>
               <Image class="w-[32] h-[32]" src={tile.file}/>
-              <Text class="text-base text-white">{t(tile.key)}</Text>
+              <Text class="text-base" style={{textColor:tile.key==="capture" || tile.key==="motion"?gray:white}}>{t(tile.key)}</Text>
             </View>
           }</For>
         </View>
@@ -318,7 +313,7 @@ export default function Launcher() {
             <View class="absolute left-[8] top-[202] w-[224] h-[56] rounded-[16px] flex-col justify-center px-3 gap-1" style={{bgColor:"#001810"}}>
               <View class="w-full justify-between items-center">
                 <Text class="text-base text-white">{t("power")}</Text>
-                <Text class="text-base font-bold" style={{textColor:green}}>{level()<0?"—":level()+"%"}</Text>
+                <Text class="text-base font-bold" style={{textColor:green}}>{level()<0?"—":"≈"+level()+"%"}</Text>
               </View>
               <View class="w-[200] h-[5] rounded-[3px]" style={{bgColor:"#113b31"}}>
                 <View class="h-[5] rounded-[3px]" style={{width:Math.max(0,level())*2,bgColor:green}}/>
@@ -342,8 +337,8 @@ export default function Launcher() {
             <View class="absolute left-[8] top-[54] w-[224] h-[62] rounded-xl flex-col justify-center px-3" style={{bgColor:"#202833"}}>
               <Text class="text-sm font-bold text-white">XIAO ESP32-C5</Text>
               <View class="flex-row justify-between w-full">
-                <Text class="text-sm" style={{textColor:gray}}>{t("batVoltage")}</Text>
-                <Text class="text-sm" style={{textColor:"#50e0e1"}}>{volts()}</Text>
+                <Text class="text-sm" style={{textColor:gray}}>{t("clock")}</Text>
+                <Text class="text-sm" style={{textColor:"#50e0e1"}}>{clock()}</Text>
               </View>
             </View>
             <View class="absolute left-[8] top-[124] w-[224] h-[49] rounded-xl flex-row items-center justify-between px-3" style={{bgColor:"#10151c"}}>

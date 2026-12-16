@@ -2,7 +2,7 @@
 
 The XIAO drives a 240 × 296 ST7789 and returns CST816D touch events and BAT terminal voltage over USB. The Mac runs the [bilingual simulator](../xiao-console/pocket/index.html) in an offline Chromium window. The screen follows the dedicated simulator session. Network readings, captures and GPS positions are samples.
 
-The [PocketJS touch prototype](pocketjs/README.md) runs the launcher, scrolling directory, device settings and timer directly on the XIAO.
+The separate [PocketJS firmware](pocketjs/README.md) runs directly on the XIAO and uses on-board measurements, connection status and optional USB GPS input.
 
 ## Run on macOS
 

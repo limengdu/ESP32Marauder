@@ -11,6 +11,8 @@
 #include "nvs_flash.h"
 #include "layers.h"
 #include "network.h"
+#include "position.h"
+#include "esp_chip_info.h"
 #include "pocket/guest_idf.h"
 #include "pocket/package_source.h"
 #include "pocket_profile.h"
@@ -82,24 +84,66 @@ static int read_number(JSContext *js, JSValue board, const char *name)
     return number;
 }
 
-static void receive_time(int seconds)
+static position_t fix;
+static int64_t fix_time;
+static unsigned received, syncs;
+
+static void receive_usb(int seconds)
 {
-    static char line[10];
+    static char line[128];
+    static bool overflow;
     static size_t used;
-    char buf[24];
+    char buf[160];
     int count = usb_serial_jtag_read_bytes(buf, sizeof(buf), 0);
+    if (count > 0) received += count;
     for (int i = 0; i < count; i++) {
         if (buf[i] == '\n' || buf[i] == '\r') {
             line[used] = 0;
             int h, m, s;
-            if (used == 7 && sscanf(line, "T%2d%2d%2d", &h, &m, &s) == 3 &&
+            if (!overflow && used == 7 && strspn(line+1, "0123456789") == 6 && sscanf(line, "T%2d%2d%2d", &h, &m, &s) == 3 &&
                 h >= 0 && h < 24 && m >= 0 && m < 60 && s >= 0 && s < 60) {
                 clock_base = (h*3600 + m*60 + s + 86400 - seconds%86400)%86400;
+                syncs++;
                 printf("C5 clock %02d:%02d:%02d\n", h, m, s);
+            } else if (!strncmp(line, "$GPGGA,", 7) || !strncmp(line, "$GNGGA,", 7)) {
+                fix_time = !overflow && position_parse(line, &fix) ? esp_timer_get_time() : 0;
             }
             used = 0;
-        } else if (used < sizeof(line)-1) line[used++] = buf[i];
+            overflow = false;
+        } else if (buf[i] && used < sizeof(line)-1) line[used++] = buf[i];
+        else overflow = true;
     }
+}
+
+static void publish_stats(JSContext *js, JSValue board, int64_t now)
+{
+    static int64_t next;
+    static bool has_fix;
+    const bool usb = usb_serial_jtag_is_connected();
+    if (!usb || now - fix_time >= 5000000) fix_time = 0;
+    if (now < next && has_fix == (fix_time != 0)) return;
+    next = now + 1000000;
+    has_fix = fix_time != 0;
+    esp_chip_info_t chip;
+    esp_chip_info(&chip);
+    JSValue stats = JS_NewObject(js);
+    JS_SetPropertyStr(js, stats, "ble", JS_NewBool(js, chip.features & CHIP_FEATURE_BLE));
+    JS_SetPropertyStr(js, stats, "revision", JS_NewInt32(js, chip.revision));
+    JS_SetPropertyStr(js, stats, "usb", JS_NewBool(js, usb));
+    JS_SetPropertyStr(js, stats, "rx", JS_NewUint32(js, received));
+    JS_SetPropertyStr(js, stats, "syncs", JS_NewUint32(js, syncs));
+    JS_SetPropertyStr(js, stats, "internal", JS_NewUint32(js, heap_caps_get_free_size(MALLOC_CAP_INTERNAL)));
+    JS_SetPropertyStr(js, stats, "psram", JS_NewUint32(js, heap_caps_get_free_size(MALLOC_CAP_SPIRAM)));
+    if (has_fix) {
+        JSValue pos = JS_NewObject(js);
+        JS_SetPropertyStr(js, pos, "lat", JS_NewFloat64(js, fix.latitude));
+        JS_SetPropertyStr(js, pos, "lon", JS_NewFloat64(js, fix.longitude));
+        JS_SetPropertyStr(js, pos, "sat", JS_NewInt32(js, fix.satellites));
+        JS_SetPropertyStr(js, pos, "utc", JS_NewString(js, fix.utc));
+        if (fix.has_altitude) JS_SetPropertyStr(js, pos, "alt", JS_NewFloat64(js, fix.altitude));
+        JS_SetPropertyStr(js, stats, "fix", pos);
+    }
+    JS_SetPropertyStr(js, board, "stats", stats);
 }
 
 void app_main(void)
@@ -159,7 +203,8 @@ void app_main(void)
         const int64_t start = esp_timer_get_time();
         unsigned ms = start / 1000;
         int seconds = start / 1000000;
-        receive_time(seconds);
+        receive_usb(seconds);
+        publish_stats(js, board, start);
         int minute = clock_base < 0 ? -1 : ((clock_base + seconds) % 86400) / 60;
         int mv = ms - atomic_load(&last_sample) > 7000 ? -1 : atomic_load(&voltage);
         JS_SetPropertyStr(js, board, "mv", JS_NewInt32(js, mv));

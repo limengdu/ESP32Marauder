@@ -17,7 +17,6 @@ function width(str,f=1) {
   return w;
 }
 
-// Only the fixed vocabulary emitted by the shared preview templates is used.
 // Decode text after tokenization so user input always remains plain text.
 function tree(html) {
   const root={items:[],text:""}, stack=[root];
@@ -67,6 +66,17 @@ export function menuCanvas() {
       const i=glyphIndex(c), face=i<glyphs.widths[f].length?f:1;
       if(c!==" ") stamp(x-1,cy-(size[face]+4)/2,faceStart[face]+i,color);
       x+=advance(i,face);
+    }
+  }
+  function networkName(str,x,cy,w,bg) {
+    if(width(str)<=w) { text(str,x,cy,w); return; }
+    if(str.length>32 || cursor+6+2*str.length>words.length) return;
+    words[cursor++]=3; words[cursor++]=x; words[cursor++]=cy-9;
+    words[cursor++]=w; words[cursor++]=str.length; words[cursor++]=bg;
+    for(let i=0;i<str.length;i++) {
+      const id=glyphIndex(str[i]);
+      words[cursor++]=faceStart[1]+id;
+      words[cursor++]=advance(id,1);
     }
   }
   function wrap(str,w,f=1) {
@@ -134,7 +144,8 @@ export function menuCanvas() {
       const tone=colors[left.cls.split(" ")[1]];
       [4,7,11,15].forEach((height,i)=>box(x+4+5*i,cy+7-height,3,height,left.items[i]?.cls?tone:line));
     }
-    lines.forEach((str,i)=>text(str,x+4+extra,cy-(meta?(compact?9:10):0)+(i-(lines.length-1)/2)*18,avail));
+    if(compact) networkName(label.text,x+4+extra,cy-9,avail,black);
+    else lines.forEach((str,i)=>text(str,x+4+extra,cy-(meta?(compact?9:10):0)+(i-(lines.length-1)/2)*18,avail));
     if(meta) text(meta,x+4+extra,cy+lines.length*9,avail,gray,0);
     if(right) text(right,x+w-tail-4-width(right),cy,width(right));
     if(arrow) icon("next",x+w-11,cy,gray);
@@ -148,44 +159,36 @@ export function menuCanvas() {
     let previous=null;
     for(let i=0;i<data.length;i++) {
       const p=data[i], a=2+Math.round(i*(w-4)/count);
-      if(p.elapsed===options.sampleIndex) box(x+a,y,1,h,gray);
       if(p.value===null){previous=null;continue;}
-      const b=Math.round(h*(.95-.009*(p.value+(options.motion?0:100))));
+      const b=Math.min(h-2,Math.max(0,Math.round(h*(.95-.009*(p.value+100)))));
+      box(x+a,y+b,2,2,green);
       if(previous) {
         const distance=Math.max(a-previous.a,Math.abs(b-previous.b));
-        for(let j=0;j<distance;j++) box(x+previous.a+(a-previous.a)*j/distance,y+previous.b+(b-previous.b)*j/distance,2,2,options.motion?purple:green);
+        for(let j=0;j<distance;j++) box(x+previous.a+(a-previous.a)*j/distance,y+previous.b+(b-previous.b)*j/distance,2,2,green);
       }
       previous={a,b};
     }
   }
   function map(n,x,y,w) {
-    const h=n.cls.includes("full")?158:96;
-    const {points,marker,scale}=options.projectMap(w,h);
-    box(x,y,w,h,panel,8);
-    if (options.sample) {
-      words[cursor++]=3;
-      words[cursor++]=x;
-      words[cursor++]=y;
-      words[cursor++]=w;
-      words[cursor++]=h;
-    } else {
-      const grid=2**Math.ceil(Math.log2(16/scale))*scale;
-      for(let i=w/2%grid;i<w;i+=grid) box(x+i,y,1,h,0x5c93);
-      for(let j=h/2%grid;j<h;j+=grid) box(x,y+j,w,1,0x5c93);
+    const span=(w+4)/5;
+    for(let i=0;i<15;i++) {
+      const left=x+i%5*span, top=y+Math.floor(i/5)*34;
+      const value=options.grid[i], chosen=options.cell===i;
+      const color=value==null?panel:value>=-60?0x020b:value>=-75?0x01ad:0x4160;
+      if(chosen) box(left,top,span-4,30,blue,7);
+      box(left+2,top+2,span-8,26,color,5);
+      text(String(value??"—"),left,top+15,span-4,value==null?gray:white,0,.5);
+      hit({action:"cell:"+i},left,top,span-4,30);
     }
-    function dot(p,r,color) {
-      if(p.x<r || p.x>w-r || p.y<r || p.y>h-r) return;
-      box(x+p.x-r,y+p.y-r,2*r+1,2*r+1,white,r);
-      box(x+p.x-r+1,y+p.y-r+1,2*r-1,2*r-1,color,r-1);
-    }
-    if(!options.sample) for(const p of points) dot(p,4,ink);
-    dot(marker,6,orange);
-    hit(n,x,y,w,h);
-    return h;
+    return 100;
   }
   function widget(n,x,y,w,last=false) {
     const {items,cls,tag}=n, a=items[0], b=items[1], cy=y+20;
     const kind=cls.split(" ")[0];
+    if (kind==="network-name") {
+      networkName(n.text,x,y+14,w,panel);
+      return 28;
+    }
     if (kind==="row") return row(n,x,y,w,last);
     if (kind==="btn") {button(n,x,y,w);return 40;}
     if (kind==="map") return map(n,x,y,w);
@@ -310,9 +313,10 @@ export function menuCanvas() {
   }
 
   function keyboard(editor) {
-    const value=editor.key==="secret"?"•".repeat(editor.value.length):editor.value;
+    let value=editor.value;
+    while(width(value)>224) value=value.slice(1);
     box(0,48,240,38,panel);
-    text(value.slice(-22),8,67,224);
+    text(value,8,67,224);
     box(0,84,240,2,blue);
     function key(action,label,x,y,w) {
       box(x,y,w,43,action==="accept"?blue:hover,6);

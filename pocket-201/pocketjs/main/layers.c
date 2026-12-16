@@ -9,6 +9,7 @@
 #include "freertos/semphr.h"
 #include "freertos/task.h"
 #include "esp_err.h"
+#include "esp_timer.h"
 #include "esp_heap_caps.h"
 #include <stdio.h>
 #include <string.h>
@@ -231,6 +232,7 @@ void layers_present(int slot, motion_t m, const uint16_t *commands, size_t words
     bool update = changed || commands;
     if (changed) cache(slot);
     if (commands) menu_paint(preview, commands, words);
+    if (m.route == PREVIEW && menu_animate(preview, m.y, esp_timer_get_time()/1000)) update = true;
     changed = false;
     if (m.pull < 0) m.pull = 0;
     if (m.pull > HEIGHT) m.pull = HEIGHT;
