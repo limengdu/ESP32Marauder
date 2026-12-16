@@ -55,7 +55,7 @@ bool bench_input(int *x, int *y)
     if (step >= 700 && step <= 710) { *x=22+15*(step-700); *y=154; return true; }
     if (step >= 725 && step <= 735) { *x=122; *y=202-7*(step-725); return true; }
     if (step == 750 || step == 751) { *x=110; *y=131; return true; }
-    if (step >= 770 && step <= 776) { *x=125; *y=75+3*(step-770); return true; }
+    if (step >= 770 && step <= 775) { *x=120; *y=9+2*(step-770); return true; }
     if (step == 792 || step == 793) { *x=53; *y=76; return true; }
     if (step == 810 || step == 811) { *x=185; *y=116; return true; }
     if (step == 825 || step == 826) { *x=104; *y=162; return true; }

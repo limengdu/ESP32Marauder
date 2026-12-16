@@ -1,6 +1,6 @@
 import { preview } from "./preview.js";
 import assert from "node:assert/strict";
-import { estimate, pageTarget, panelCommit } from "./controls.ts";
+import { estimate, pageTarget, panelCommit, panelHandle } from "./controls.ts";
 import { curve, keymap, tiles } from "./catalog.ts";
 
 let last = 0;
@@ -32,6 +32,16 @@ const available=keymap.flat().join("")+" ";
 for (let code=32; code<127; code++) assert.ok(available.includes(String.fromCharCode(code)));
 for (const page of keymap) for (const row of page) assert.equal(row.length,10);
 
+for (const [id,handle,opposite] of [["settings",9,278],["quick",278,9]] as const) {
+  assert.ok(panelHandle(id,handle,true));
+  assert.ok(!panelHandle(id,opposite,true));
+  assert.ok(panelCommit(false,10,0,panelHandle(id,handle)));
+  assert.ok(!panelCommit(false,10,0,panelHandle(id,opposite)));
+  assert.ok(!panelCommit(false,-10,0,panelHandle(id,handle)));
+}
+assert.ok(!panelHandle("settings",30,true));
+assert.ok(!panelHandle("quick",255,true));
+assert.ok(!panelHandle("network",9,true));
 assert.equal(panelCommit(false,18,0,false),true);
 assert.equal(panelCommit(false,17,0,false),false);
 assert.equal(panelCommit(false,10,0,true),true);

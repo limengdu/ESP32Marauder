@@ -4,7 +4,7 @@ import { onFrame } from "@pocketjs/framework/solid/lifecycle";
 import { createGesture } from "@pocketjs/framework/gesture";
 import { createScroller } from "@pocketjs/framework/kinetics";
 import { networkPanel } from "./network.tsx";
-import { estimate, pageTarget, panelCommit } from "./controls.ts";
+import { estimate, pageTarget, panelCommit, panelHandle } from "./controls.ts";
 import { preview } from "./preview.js";
 import { tiles, words } from "./catalog.ts";
 
@@ -88,6 +88,8 @@ export default function Launcher() {
       const result=panels.tap(x,y);
       if (result==="home") routes.length=1;
       if (result==="home" || result==="back") back();
+    } else if (panelHandle(screen(),y,true)) {
+      settle(false);
     } else if (y<TOP) {
       if (x<76 && screen()==="network" && wifi.field()) wifi.edit(0);
       else if (x<76) back();
@@ -95,7 +97,6 @@ export default function Launcher() {
     } else if (screen()==="network") {
       wifi.tap(x,y);
     } else if (isMenu()) {
-      if (y>=259) { settle(false); return; }
       if (screen()==="quick") {
         if (x<8 || x>=232) return;
         if (y<104) open("network");
@@ -104,6 +105,7 @@ export default function Launcher() {
           else if (x>=123) open("tools");
         } else if (y>=202 && y<258) open("device");
       } else {
+        if ((y-TOP)%54>=49) return;
         const row=Math.floor((y-TOP)/54);
         if (row===0) open("network");
         if (row===1) toggleLanguage();
@@ -172,7 +174,7 @@ export default function Launcher() {
       if (axis==="reveal" || axis==="hide") {
         const sign=(screen()==="quick"?1:-1)*(axis==="reveal"?1:-1);
         const opening=axis==="reveal";
-        const commit=panelCommit(opening,sign*c.dy,sign*c.vy,c.startY>=252);
+        const commit=panelCommit(opening,sign*c.dy,sign*c.vy,panelHandle(screen(),c.startY));
         const sideways=!opening && c.dx>=54 && c.dx>Math.abs(c.dy)*1.5;
         settle(opening?commit:!(commit || sideways));
       }
@@ -292,7 +294,7 @@ export default function Launcher() {
       </Show>
       <Show when={scene()!=="home" && scene()!=="idle"}>
         <View class="absolute left-0 top-0 w-full h-full overflow-hidden bg-black">
-          <View class="absolute left-0 top-[9] w-full h-[34] items-center justify-center">
+          <View class="absolute left-0 w-full h-[34] items-center justify-center" style={{insetT:scene()==="settings"?13:9}}>
             <Text class="absolute left-[30] text-lg text-white">‹</Text>
             <Text class="text-base font-bold text-white">{scene()==="network"?wifi.title():t(scene())}</Text>
             <Image class="absolute right-[27] top-[8] w-[18] h-[18]" src="home.png"/>
@@ -333,7 +335,7 @@ export default function Launcher() {
             }</For>
           </Show>
           <Show when={scene()==="settings" || scene()==="quick"}>
-            <View class="absolute left-[98] top-[276] w-[44] h-[4] rounded-[2px]" style={{bgColor:gray}}/>
+            <View class="absolute left-[98] w-[44] h-[4] rounded-[2px]" style={{insetT:scene()==="settings"?7:276,bgColor:gray}}/>
           </Show>
           <Show when={scene()==="network"}><Network/></Show>
           <Show when={scene()==="clock"}>
