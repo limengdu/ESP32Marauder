@@ -74,7 +74,7 @@ function bars(value) {
 function homeView() {
   const status = s.job ? `<button class="running${s.job.speed>1?' fast':''}" data-do="resume">${icon('wait',13)}${jobTime()}</button>` :
     `${s.linked?icon('bt',14):t('offline')}${s.wifiName?bars(-40):''}`;
-  const tile = ([id,tone]) => `<button class="tile" style="--tone:var(--${tone})" data-do="go:${id}">${tileIcon(id)}${t(id)}</button>`;
+  const tile = ([id,tone]) => `<button class="tile" style="--tone:var(--${tone});--tile-bg:var(--tile-${tone})" data-do="go:${id}">${tileIcon(id)}${t(id)}</button>`;
   return `<div class="status"><span class="time">${time()}</span>${status}<span>86%</span><i class="charge"></i></div>
     <div class="launcher">${tiles.slice(s.page*6,s.page*6+6).map(tile).join('')}</div>
     <div class="pager">${[0,1].map(i => `<button data-do="page:${i}" aria-label="${t('page')} ${i+1}" aria-current="${s.page===i}"></button>`).join('')}</div>`;

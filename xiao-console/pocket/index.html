@@ -10,6 +10,8 @@
   --screen-bg:#000000; --bg:#10151c; --panel:#202833; --highlight:#2c3745; --line:#323e4d;
   --white:#f5f8fc; --gray:#afbdcd; --blue:#51c8ff; --green:#51e2af;
   --orange:#ffb455; --pink:#ff849a; --purple:#bb9cff; --aqua:#50e0e1; --brand:#2266db;
+  --tile-blue:#001021; --tile-green:#001810; --tile-orange:#210c00; --tile-purple:#100821;
+  --tile-aqua:#001419; --tile-gray:#080c10; --tile-pink:#210810;
   --heat:linear-gradient(90deg,#1c554c,#176962,#168f80,#36b7a5,#8aeed7,#dcfff3);
   --edge:10px; --pad:8px; --thin:1px solid var(--line);
   --corner:70px; --side-inset:20px; --bottom-inset:16px;
@@ -103,8 +105,9 @@ body:not(.native) #screen button:enabled:hover{filter:brightness(1.18)}
 .status .running.fast svg{display:none}
 .launcher{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));grid-template-rows:repeat(3,1fr);gap:6px;padding:0 8px;flex:1}
 .tile{
-  flex-direction:column;gap:4px;background:color-mix(in srgb,var(--tone) 5%,var(--panel));
-  border-radius:12px;box-shadow:inset 0 1px #ffffff0d;font-weight:550;font-size:14px;
+  --highlight:color-mix(in srgb,var(--tone) 14%,var(--tile-bg));
+  flex-direction:column;gap:4px;background:var(--tile-bg);
+  border-radius:12px;font-weight:550;font-size:14px;
 }
 
 .tile:active{transform:scale(.96)}
@@ -263,7 +266,7 @@ body.native{display:block;min-height:0;background:var(--screen-bg)}
 .native .stage,.native .mount,.native .glass,.native .device{display:contents}
 .native .bar,.native footer,.native .chin,.native .side,.native .dock{display:none}
 .native #screen{border-radius:0}
-.native #screen button:enabled:active{filter:none;transform:none;box-shadow:inset 0 0 0 2px var(--blue)}
+.native #screen button:enabled:active{filter:none;transform:none;box-shadow:inset 0 0 0 2px var(--tone,var(--blue))}
 </style>
 </head>
 <body>
@@ -1153,7 +1156,7 @@ function bars(value) {
 function homeView() {
   const status = s.job ? `<button class="running${s.job.speed>1?' fast':''}" data-do="resume">${icon('wait',13)}${jobTime()}</button>` :
     `${s.linked?icon('bt',14):t('offline')}${s.wifiName?bars(-40):''}`;
-  const tile = ([id,tone]) => `<button class="tile" style="--tone:var(--${tone})" data-do="go:${id}">${tileIcon(id)}${t(id)}</button>`;
+  const tile = ([id,tone]) => `<button class="tile" style="--tone:var(--${tone});--tile-bg:var(--tile-${tone})" data-do="go:${id}">${tileIcon(id)}${t(id)}</button>`;
   return `<div class="status"><span class="time">${time()}</span>${status}<span>86%</span><i class="charge"></i></div>
     <div class="launcher">${tiles.slice(s.page*6,s.page*6+6).map(tile).join('')}</div>
     <div class="pager">${[0,1].map(i => `<button data-do="page:${i}" aria-label="${t('page')} ${i+1}" aria-current="${s.page===i}"></button>`).join('')}</div>`;
