@@ -9,6 +9,7 @@ export default defineHostConfig({
     entry: "main.tsx",
     output: "xiao-pocket",
     framework: "solid",
+    tickHz: 30,
     viewport: { logical: [240, 296], presentation: "native" },
     features: ["input.touch", "text.glyphs.baked"],
   },

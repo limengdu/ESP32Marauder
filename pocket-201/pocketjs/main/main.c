@@ -10,6 +10,7 @@
 #include "nvs.h"
 #include "nvs_flash.h"
 #include "layers.h"
+#include "network.h"
 #include "pocket/guest_idf.h"
 #include "pocket/package_source.h"
 #include "pocket_profile.h"
@@ -27,7 +28,7 @@ static atomic_int voltage = -1;
 static atomic_uint last_sample;
 static int clock_base = -1;
 static nvs_handle_t preferences;
-static uint8_t language;
+static uint8_t language, short_swipe = 1;
 static pocket_guest_idf *guest;
 
 static void check_status(int32_t status, const char *stage)
@@ -111,9 +112,11 @@ void app_main(void)
     if (nvs_flash_init() == ESP_OK && nvs_open("pocketjs", NVS_READWRITE, &preferences) == ESP_OK) {
         uint8_t saved;
         if (nvs_get_u8(preferences, "language", &saved) == ESP_OK && saved <= 1) language = saved;
+        if (nvs_get_u8(preferences, "shortSwipe", &saved) == ESP_OK && saved <= 1) short_swipe = saved;
     }
 #ifdef POCKET_BENCH
     language = 1;
+    short_swipe = 1;
     bench_init();
 #endif
     const pocket_display_output_v1 *display = layers_start();
@@ -149,6 +152,7 @@ void app_main(void)
     JS_FreeValue(js, global);
     ESP_ERROR_CHECK(JS_IsObject(board) ? ESP_OK : ESP_ERR_INVALID_STATE);
     JS_SetPropertyStr(js, board, "language", JS_NewInt32(js, language));
+    JS_SetPropertyStr(js, board, "shortSwipe", JS_NewInt32(js, short_swipe));
     printf("C5 PocketJS booted bundle=%u\n", (unsigned)package.size);
     unsigned last_report = 0;
     for (;;) {
@@ -161,6 +165,7 @@ void app_main(void)
         JS_SetPropertyStr(js, board, "mv", JS_NewInt32(js, mv));
         JS_SetPropertyStr(js, board, "minute", JS_NewInt32(js, minute));
         JS_SetPropertyStr(js, board, "second", JS_NewFloat64(js, start / 1000000.0));
+        network_update(js, board);
         int32_t status = pocket_runtime_tick(runtime);
         if (status != POCKET_STATUS_OK) {
             printf("C5 tick status=%ld guest=%s\n", (long)status, pocket_guest_idf_error(guest));
@@ -170,6 +175,7 @@ void app_main(void)
             }
         }
         motion_t motion = {
+            .pull = read_number(js, board, "pull"),
             .route = read_number(js, board, "route"), .parent = read_number(js, board, "parent"),
             .x = read_number(js, board, "x"), .y = read_number(js, board, "y"),
             .slide = read_number(js, board, "slide"), .pressed = read_number(js, board, "pressed"),
@@ -186,11 +192,19 @@ void app_main(void)
                 ESP_ERROR_CHECK(nvs_commit(preferences));
 #endif
         }
+        int travel = read_number(js, board, "shortSwipe");
+        if (travel >= 0 && travel <= 1 && travel != short_swipe) {
+            short_swipe = travel;
+#ifndef POCKET_BENCH
+            if (preferences && nvs_set_u8(preferences, "shortSwipe", short_swipe) == ESP_OK)
+                ESP_ERROR_CHECK(nvs_commit(preferences));
+#endif
+        }
         if (usb_serial_jtag_is_connected() && (!last_report || ms - last_report >= 5000)) {
             char report[140];
             int length = snprintf(report, sizeof(report),
-                "C5 status ms=%u touch=%d mv=%d lang=%u route=%d internal=%u psram=%u stack=%u\n",
-                ms, ready, mv, language, motion.route, (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL),
+                "C5 status ms=%u touch=%d mv=%d pct=%d lang=%u route=%d internal=%u psram=%u stack=%u\n",
+                ms, ready, mv, read_number(js, board, "level"), language, motion.route, (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL),
                 (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM), (unsigned)uxTaskGetStackHighWaterMark(NULL));
             if (length > 0 && length < sizeof(report)) usb_serial_jtag_write_bytes(report, length, 0);
             last_report = ms;

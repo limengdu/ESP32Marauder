@@ -28,7 +28,7 @@ async function generate() {
     const page = await browser.newPage({ viewport:{width:240,height:296}, offline:true });
     await page.goto(require('node:url').pathToFileURL(path.join(root,'index.html')).href+'?screen');
     const source = fs.readFileSync(path.join(root,'icons.js'),'utf8');
-    const drawings = require('node:vm').runInNewContext(source+'; [...tiles.map(([key,tone])=>[key,tone,tileIcon(key)]),["home","white",icon("home",18)]]');
+    const drawings = require('node:vm').runInNewContext(source+'; [...tiles.map(([key,tone])=>[key,tone,tileIcon(key)]),["home","white",icon("home",18)],["language","purple",icon("language",24)],["clock","orange",icon("wait",24)],["swipe","aqua",icon("swipe",24)]]');
     const icons = await page.evaluate(async tiles => {
       const styles = getComputedStyle(document.documentElement);
       const results = [];
@@ -51,11 +51,31 @@ async function generate() {
       fs.writeFileSync(path.join(app,file),Buffer.from(data,'base64'));
       return {key,color,bg,file};
     });
-    tiles.pop();
+    tiles.splice(12);
+    const keymap = require('./app/keymap.json');
+    const keyboards = await page.evaluate(layouts => layouts.map(layout=>{
+      const canvas = document.createElement('canvas');
+      canvas.width = 256;
+      canvas.height = 128;
+      const ctx = canvas.getContext('2d');
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      layout.forEach((row,y)=>[...row].forEach((letter,x)=>{
+        ctx.fillStyle = '#171f29';
+        ctx.beginPath();
+        ctx.roundRect(24*x+1,43*y+2,22,39,6);
+        ctx.fill();
+        ctx.fillStyle = '#f5f8fc';
+        ctx.font = '600 17px sans-serif';
+        ctx.fillText(letter,x*24+12,y*43+22);
+      }));
+      return canvas.toDataURL().split(',')[1];
+    }),keymap);
+    keyboards.forEach((data,i)=>fs.writeFileSync(path.join(app,'keys'+i+'.png'),Buffer.from(data,'base64')));
     const words = Object.fromEntries([...keys,...tiles.map(t=>t.key),'batVoltage','language','start','stop']
       .map(k=>[k,labels[k]]));
     Object.assign(words,require('./app/labels.json'));
-    const code = {tiles,keys,words,curve};
+    const code = {tiles,keys,words,curve,keymap};
     fs.writeFileSync(path.join(app,'catalog.ts'),Object.entries(code)
       .map(([name,value])=>'export const '+name+' = '+JSON.stringify(value)+';').join('\n')+'\n');
     fs.writeFileSync(path.join(app,'fonts.json'),JSON.stringify({

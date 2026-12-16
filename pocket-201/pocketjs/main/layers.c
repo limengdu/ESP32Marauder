@@ -9,13 +9,14 @@
 #include "freertos/task.h"
 #include "esp_err.h"
 #include "esp_heap_caps.h"
+#include <stdio.h>
 #include <string.h>
 #ifdef POCKET_BENCH
 #include "bench.h"
 #endif
 
-enum { HOME, TOOLS, DETAIL, TOP = 48, LIST = 222, ROWS = 16 * 45, BODY = 40, BOTTOM = 270 };
-static uint16_t *frame, *panel, *pages[2], *tools, *detail;
+enum { HOME, TOOLS, DETAIL, QUICK, SETTINGS, TOP = 48, LIST = 222, ROWS = 16 * 45, BODY = 40, BOTTOM = 270, FAST_ROWS = 192 };
+static uint16_t *frame, *panel, *pages[2], *tools, *detail, *menus[2], *fast;
 static pocket_rect area;
 static pocket_surface buffer;
 static uint64_t serial;
@@ -49,7 +50,7 @@ static void start_lcd(void)
     const esp_lcd_panel_io_spi_config_t config = {
         .dc_gpio_num = 1, .cs_gpio_num = 0, .pclk_hz = 40000000,
         .lcd_cmd_bits = 8, .lcd_param_bits = 8, .trans_queue_depth = 4,
-        .on_color_trans_done = transfer_done,
+        .on_color_trans_done = transfer_done, .flags.psram_dma_direct = 1,
     };
     const esp_lcd_panel_dev_config_t device = {
         .reset_gpio_num = -1, .rgb_ele_order = LCD_RGB_ELEMENT_ORDER_RGB, .bits_per_pixel = 16,
@@ -126,12 +127,19 @@ const pocket_display_output_v1 *layers_start(void)
         .flush = flush, .wait = wait, .frame_identity = identity,
     };
     start_lcd();
-    panel = allocate(PIXELS, MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL);
+    // Each eight-row band starts on a cache line for direct PSRAM transfers.
+    panel = heap_caps_aligned_calloc(64, PIXELS, sizeof(*panel), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    ESP_ERROR_CHECK(panel ? ESP_OK : ESP_ERR_NO_MEM);
+    // A short leading transfer overlaps composition of the larger internal band.
+    fast = heap_caps_malloc(WIDTH * FAST_ROWS * 2, MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL);
+    printf("C5 display fast_rows=%d\n", fast ? FAST_ROWS : 0);
     frame = allocate(PIXELS, MALLOC_CAP_SPIRAM);
     pages[0] = allocate(PIXELS, MALLOC_CAP_SPIRAM);
     pages[1] = allocate(PIXELS, MALLOC_CAP_SPIRAM);
     tools = allocate(WIDTH * (TOP + ROWS), MALLOC_CAP_SPIRAM);
     detail = allocate(PIXELS, MALLOC_CAP_SPIRAM);
+    menus[0] = allocate(PIXELS, MALLOC_CAP_SPIRAM);
+    menus[1] = allocate(PIXELS, MALLOC_CAP_SPIRAM);
     return &output;
 }
 
@@ -151,6 +159,8 @@ static void cache(int slot, int offset)
     } else if (slot == 4) {
         copy_pixels(pages[0], frame, BODY * WIDTH);
         memcpy(pages[1], pages[0], BODY * WIDTH * 2);
+    } else if (slot == 5 || slot == 6) {
+        copy_pixels(menus[slot-5], frame, PIXELS);
     } else if (slot == 3) {
         copy_pixels(detail, frame, PIXELS);
     }
@@ -158,6 +168,15 @@ static void cache(int slot, int offset)
 
 static void row(uint16_t *dst, int n, int route, int y, motion_t m)
 {
+    if (route == QUICK || route == SETTINGS) {
+        const int hidden = HEIGHT - m.pull;
+        int src = y + (route == QUICK ? hidden : -hidden);
+        if (src >= 0 && src < HEIGHT) {
+            memcpy(dst, menus[route - QUICK] + src * WIDTH, n * 2);
+            return;
+        }
+        route = HOME;
+    }
     if (route == DETAIL) {
         memcpy(dst, detail + y * WIDTH, n * 2);
     } else if (route == TOOLS) {
@@ -197,35 +216,49 @@ static void highlight(int index)
     }
 }
 
+static void transfer(uint16_t *pixels, int start, int end, motion_t m)
+{
+    if (start >= end) return;
+    for (int y = start; y < end; y++) {
+        uint16_t *dst = pixels + (y - start) * WIDTH;
+        if (m.slide) row(dst, m.slide, m.parent, y, m);
+        row(dst + m.slide, WIDTH - m.slide, m.route, y, m);
+    }
+    if (m.route == HOME && m.pressed >= 0 && m.pressed < 12 && m.x == m.pressed / 6 * WIDTH)
+        highlight(m.pressed);
+    layers_wait();
+    ESP_ERROR_CHECK(esp_lcd_panel_draw_bitmap(lcd, 0, start, WIDTH, end, pixels));
+    sending = true;
+}
+
 void layers_present(int slot, int offset, motion_t m)
 {
     static motion_t last = {.route = -1};
     bool update = changed;
     if (changed) cache(slot, offset);
     changed = false;
+    if (m.pull < 0) m.pull = 0;
+    if (m.pull > HEIGHT) m.pull = HEIGHT;
     if (m.slide < 0) m.slide = 0;
     if (m.slide > WIDTH) m.slide = WIDTH;
     if (!update && !memcmp(&m, &last, sizeof(m))) return;
     int first = 0, end = STRIPS;
-    if (!update && !m.slide && !last.slide && m.route == last.route) {
+    if (!update && !m.slide && !last.slide && m.route == last.route && m.route <= TOOLS) {
         first = m.route == TOOLS ? TOP / STRIP : BODY / STRIP;
         end = m.route == TOOLS ? (TOP + LIST + STRIP - 1) / STRIP : STRIPS;
     }
+    first *= STRIP;
+    end *= STRIP;
+    if (m.route == HOME && m.x != last.x && m.x != 0 && m.x != WIDTH &&
+        (m.x >= WIDTH/2) == (last.x >= WIDTH/2) && !update && !m.slide && last.route == HOME)
+        end = 272;
+    int split = fast && m.pressed < 0 ? end - FAST_ROWS : end;
+    if (split < first) split = first;
     layers_wait();
-    for (int i = first; i < end; i++) {
-        for (int y = i * STRIP; y < (i + 1) * STRIP; y++) {
-            uint16_t *dst = panel + y * WIDTH;
-            if (m.slide) row(dst, m.slide, m.parent, y, m);
-            row(dst + m.slide, WIDTH - m.slide, m.route, y, m);
-        }
-    }
-    if (m.route == HOME && m.pressed >= 0 && m.pressed < 12 && m.x == m.pressed / 6 * WIDTH)
-        highlight(m.pressed);
-    ESP_ERROR_CHECK(esp_lcd_panel_draw_bitmap(lcd, 0, first * STRIP, WIDTH, end * STRIP,
-                                              panel + first * STRIP * WIDTH));
-    sending = true;
+    transfer(panel + first * WIDTH, first, split, m);
+    transfer(fast, split, end, m);
 #ifdef POCKET_BENCH
-    bench_draw(panel);
+    bench_draw(panel, fast, split, end);
 #endif
     last = m;
 }

@@ -94,10 +94,13 @@ def main():
     shutil.copytree(ROOT / "app", app, dirs_exist_ok=True)
     shutil.copy2(args.font, app / "cjk.otf")
     run("node", ROOT / "assets.cjs", app, cwd=ROOT)
+    shutil.copy2(ROOT / "controls.test.ts", app)
+    run(bun, "controls.test.ts", cwd=app)
     config = app / "pocket.host.config.ts"
     run(bun, "tools/pocket.ts", "host", "export", "--config", config, "--out", fw / "profile", cwd=source)
     run(bun, "tools/pocket.ts", "compile", "--config", config, "--output", fw / "ui.pkb", cwd=source)
-    run("idf.py", "-D", "POCKET_BENCH=" + ("ON" if args.bench else "OFF"), "build", cwd=fw)
+    run("idf.py", "-D", f"SDKCONFIG={fw / 'sdkconfig.menu'}",
+        "-D", "POCKET_BENCH=" + ("ON" if args.bench else "OFF"), "build", cwd=fw)
 
 
 if __name__ == "__main__":
