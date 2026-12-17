@@ -28,3 +28,66 @@ export function panelCommit(opening:boolean, distance:number, speed:number, hand
   if (opening) return distance>=54 || (distance>=22 && speed>410);
   return distance>=(handle?10:18) || (distance>=10 && speed>=240);
 }
+
+export function rubberBand(overshoot:number, dim:number, maxTravel:number): number {
+  if (overshoot <= 0 || dim <= 0 || maxTravel <= 0) return 0;
+  return Math.min(maxTravel, (1 - 1 / ((overshoot * 0.55) / dim + 1)) * dim);
+}
+
+export interface SpringOptions {
+  stiffness: number;
+  damping: number;
+  initial?: number;
+  precision?: number;
+  vPrecision?: number;
+}
+
+export function createSpring(opts: SpringOptions) {
+  let pos = opts.initial ?? 0;
+  let targetVal = pos;
+  let vel = 0;
+  let isActive = false;
+  const precision = opts.precision ?? 0.3;
+  const vPrecision = opts.vPrecision ?? 10;
+
+  return {
+    get value() { return pos; },
+    get target() { return targetVal; },
+    get velocity() { return vel; },
+    get active() { return isActive; },
+    snap(to: number) {
+      pos = to;
+      targetVal = to;
+      vel = 0;
+      isActive = false;
+    },
+    set(to: number, velOverride?: number) {
+      targetVal = to;
+      if (velOverride !== undefined) vel = velOverride;
+      if (Math.abs(targetVal - pos) > precision || Math.abs(vel) > vPrecision) {
+        isActive = true;
+      } else {
+        pos = targetVal;
+        vel = 0;
+        isActive = false;
+      }
+    },
+    step(dt: number): boolean {
+      if (!isActive) return false;
+      const clamped = Math.min(0.05, Math.max(0.001, dt));
+      const steps = Math.max(1, Math.ceil(clamped / 0.004));
+      const h = clamped / steps;
+      for (let i = 0; i < steps; i++) {
+        const a = opts.stiffness * (targetVal - pos) - opts.damping * vel;
+        vel += a * h;
+        pos += vel * h;
+      }
+      if (Math.abs(targetVal - pos) <= precision && Math.abs(vel) <= vPrecision) {
+        pos = targetVal;
+        vel = 0;
+        isActive = false;
+      }
+      return true;
+    },
+  };
+}

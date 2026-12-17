@@ -3,7 +3,7 @@
   "id": "xiao-c5-pocket",
   "platform": "esp-idf",
   "form": "takeover",
-  "cadences": [30],
+  "cadences": [60],
   "display": {
     "logicalViewports": [[240, 296]],
     "presentations": ["native"],

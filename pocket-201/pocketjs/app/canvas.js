@@ -156,6 +156,14 @@ export function menuCanvas() {
   function series(x,y,w,h) {
     const data=options.series||[], count=Math.max(24,data.length-1);
     for(const k of [.05,.5,.95]) box(x,y+h*k,w,1,line);
+    const barW=Math.max(2,Math.ceil((w-4)/count));
+    for(let i=0;i<data.length;i++) {
+      const p=data[i];
+      if(p.value===null) continue;
+      const a=2+Math.round(i*(w-4)/count);
+      const b=Math.min(h-2,Math.max(0,Math.round(h*(.95-.009*(p.value+100)))));
+      if(h-2-b-2>0) box(x+a,y+b+2,Math.min(barW,w-a),h-4-b,0x0165);
+    }
     let previous=null;
     for(let i=0;i<data.length;i++) {
       const p=data[i], a=2+Math.round(i*(w-4)/count);
@@ -167,6 +175,10 @@ export function menuCanvas() {
         for(let j=0;j<distance;j++) box(x+previous.a+(a-previous.a)*j/distance,y+previous.b+(b-previous.b)*j/distance,2,2,green);
       }
       previous={a,b};
+    }
+    if(previous) {
+      box(x+previous.a-2,y+previous.b-2,6,6,0x038b,3);
+      box(x+previous.a,y+previous.b,2,2,white,1);
     }
   }
   function map(n,x,y,w) {

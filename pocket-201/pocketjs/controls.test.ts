@@ -1,6 +1,6 @@
 import { preview } from "./preview.js";
 import assert from "node:assert/strict";
-import { estimate, pageTarget, panelCommit, panelHandle } from "./controls.ts";
+import { createSpring, estimate, pageTarget, panelCommit, panelHandle, rubberBand } from "./controls.ts";
 import { curve, keymap, tiles, words } from "./catalog.ts";
 
 let last = 0;
@@ -168,4 +168,33 @@ for (const language of [0,1]) {
   tap("language");draw();
   assert.equal(board.language,1-language);
 }
+
+assert.equal(rubberBand(0, 240, 28), 0);
+assert.equal(rubberBand(-10, 240, 28), 0);
+const rb1 = rubberBand(20, 240, 28);
+const rb2 = rubberBand(80, 240, 28);
+const rb3 = rubberBand(500, 240, 28);
+assert.ok(rb1 > 0 && rb2 > rb1 && rb3 <= 28);
+
+const sp = createSpring({ stiffness: 340, damping: 32, initial: 0, precision: 0.35, vPrecision: 8 });
+sp.set(240, 600);
+assert.ok(sp.active);
+let firstStep = 0;
+for (let i = 0; i < 120; i++) {
+  sp.step(1 / 60);
+  if (i === 0) firstStep = sp.value;
+}
+assert.ok(firstStep > 0);
+assert.equal(sp.value, 240);
+assert.equal(sp.active, false);
+
+const spCoarse = createSpring({ stiffness: 380, damping: 36, initial: 0, precision: 0.35, vPrecision: 10 });
+spCoarse.set(240, -2500);
+assert.ok(spCoarse.active);
+spCoarse.step(0.01);
+assert.ok(spCoarse.value < 0);
+for (let i = 0; i < 60; i++) spCoarse.step(0.04);
+assert.equal(spCoarse.value, 240);
+assert.equal(spCoarse.active, false);
+
 console.log("Controls and device data tests passed");

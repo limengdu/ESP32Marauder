@@ -5,6 +5,11 @@
 
 enum { TOP = 48, ROW_COUNT = HEIGHT + MENU_ROWS };
 static int bottom = HEIGHT, content;
+
+int menu_bottom(void)
+{
+    return bottom;
+}
 typedef struct {
     int x, y, width, count, length, offset;
     uint16_t paper, glyph[32], advance[32];
@@ -108,10 +113,11 @@ void menu_paint(uint16_t *pixels, const uint16_t *commands, size_t words)
     }
 }
 
-// Clip to the name column. Sampling updates can repaint a row during travel.
-bool menu_animate(uint16_t *pixels, int scroll, unsigned ms)
+// Clip to the name column with soft edge fades and report dirty screen rows.
+bool menu_animate(uint16_t *pixels, int scroll, unsigned ms, int *dirty_y0, int *dirty_y1)
 {
     bool changed = false;
+    int y0 = HEIGHT, y1 = 0;
     if (start_animation) { origin = ms; start_animation = false; }
     for (unsigned i=0; i<label_count; i++) {
         label_t *label = labels+i;
@@ -119,9 +125,9 @@ bool menu_animate(uint16_t *pixels, int scroll, unsigned ms)
         if (y+18 <= 0 || y >= bottom-TOP) continue;
         int distance = label->length-label->width;
         if (distance < 0) distance = 0;
-        int half = 1000 + distance*40;
+        int half = 850 + distance*32;
         int phase = (ms-origin) % (2*half);
-        int offset = (phase%half - 1000)/40;
+        int offset = (phase%half - 850)/32;
         if (offset < 0) offset = 0;
         if (phase >= half) offset = distance-offset;
         if (label->offset == offset) continue;
@@ -133,11 +139,28 @@ bool menu_animate(uint16_t *pixels, int scroll, unsigned ms)
             stamp(pixels,x-1,label->y,label->glyph[j],0xf7df,label->x,label->x+label->width);
             x += label->advance[j];
         }
+        for (int f = 0; f < 6 && label->width >= 12; f++) {
+            unsigned a = (unsigned)(13 - f * 2);
+            for (int r = 0; r < 18; r++) {
+                uint16_t *row = pixels + (label->y + r) * WIDTH;
+                if (offset > 0)
+                    row[label->x + f] = blend(row[label->x + f], label->paper, a);
+                if (offset < distance)
+                    row[label->x + label->width - 1 - f] = blend(row[label->x + label->width - 1 - f], label->paper, a);
+            }
+        }
+        int sy0 = TOP + y, sy1 = TOP + y + 18;
+        if (sy0 < TOP) sy0 = TOP;
+        if (sy1 > bottom) sy1 = bottom;
+        if (sy0 < y0) y0 = sy0;
+        if (sy1 > y1) y1 = sy1;
     }
+    if (dirty_y0) *dirty_y0 = y0;
+    if (dirty_y1) *dirty_y1 = y1;
     return changed;
 }
 
-void menu_row(uint16_t *dst, const uint16_t *pixels, int count, int y, int scroll)
+void menu_row(uint16_t *dst, const uint16_t *pixels, int count, int y, int scroll, int scroll_a)
 {
     int line = y;
     if (y >= TOP && y < bottom) {
@@ -150,10 +173,25 @@ void menu_row(uint16_t *dst, const uint16_t *pixels, int count, int y, int scrol
     }
     memcpy(dst, pixels + WIDTH * line, count * 2);
     int view = bottom - TOP;
-    if (content > view && count == WIDTH && y >= TOP && y < bottom) {
+    if (content > view && count == WIDTH && y >= TOP && y < bottom && scroll_a > 4) {
         int handle = view * view / content;
-        if (handle < 12) handle = 12;
-        int dy = y - TOP - scroll * (view - handle) / (content - view);
-        if (dy >= 0 && dy < handle) dst[WIDTH-3] = dst[WIDTH-4] = __builtin_bswap16(0x632e);
+        if (handle < 14) handle = 14;
+        int max_scroll = content - view;
+        int clamped = scroll < 0 ? 0 : scroll > max_scroll ? max_scroll : scroll;
+        int thumb_y = clamped * (view - handle) / max_scroll;
+        int dy = y - TOP - thumb_y;
+        if (dy >= 0 && dy < handle) {
+            unsigned a = (unsigned)((scroll_a * 11) >> 8);
+            if (a > 15) a = 15;
+            if (a > 0) {
+                if (dy == 0 || dy == handle - 1) {
+                    dst[WIDTH - 4] = blend(dst[WIDTH - 4], 0x7cf3, a);
+                } else {
+                    dst[WIDTH - 5] = blend(dst[WIDTH - 5], 0x7cf3, a);
+                    dst[WIDTH - 4] = blend(dst[WIDTH - 4], 0x7cf3, a);
+                    dst[WIDTH - 3] = blend(dst[WIDTH - 3], 0x7cf3, a);
+                }
+            }
+        }
     }
 }

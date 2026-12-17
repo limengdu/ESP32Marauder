@@ -9,16 +9,15 @@
 #include <stdio.h>
 #include <string.h>
 
-static unsigned step, updates, changed;
-static int64_t begin;
+static unsigned step, updates, changed, window_frames;
+static int64_t begin, sum_tick, sum_touch, sum_draw;
 static uint16_t *pixels;
 static bool capture;
 
-void bench_draw(const uint16_t *frame, const uint16_t *fast, int split, int end)
+void bench_draw_strip(int y0, int y1, const uint16_t *src)
 {
-    if (capture) {
-        memcpy(pixels, frame, split * WIDTH * 2);
-        if (split < end) memcpy(pixels + split * WIDTH, fast, (end - split) * WIDTH * 2);
+    if (capture && y0 >= 0 && y1 <= HEIGHT && y0 < y1) {
+        memcpy(pixels + y0 * WIDTH, src, (y1 - y0) * WIDTH * 2);
     }
     changed = 1;
 }
@@ -91,20 +90,32 @@ static void dump(const char *name)
     puts("ENDIMAGE");
 }
 
-void bench_frame(JSContext *js, JSValue board, int64_t started)
+void bench_frame(JSContext *js, JSValue board, int64_t started, int64_t tick_us, int64_t touch_us, int64_t draw_us)
 {
     if (step == 640 || step == 278) {
         begin = started;
         capture = false;
         updates = 0;
+        window_frames = 0;
+        sum_tick = 0;
+        sum_touch = 0;
+        sum_draw = 0;
     }
     updates += changed;
+    window_frames++;
+    sum_tick += tick_us;
+    sum_touch += touch_us;
+    sum_draw += draw_us;
     changed = 0;
     if (step == 670 || step == 290) {
         capture = true;
         layers_wait();
         long us = esp_timer_get_time()-begin;
-        printf("BENCH %s frames=%u us=%ld fps=%.1f\n", step==670?"scroll":"swipe", updates, us, updates*1e6/us);
+        double avg_tick = window_frames ? (sum_tick / 1000.0) / window_frames : 0.0;
+        double avg_touch = window_frames ? (sum_touch / 1000.0) / window_frames : 0.0;
+        double avg_draw = window_frames ? (sum_draw / 1000.0) / window_frames : 0.0;
+        printf("BENCH %s frames=%u us=%ld fps=%.1f tick=%.1fms touch=%.1fms draw=%.1fms\n",
+               step==670?"scroll":"swipe", updates, us, updates*1e6/us, avg_tick, avg_touch, avg_draw);
     }
     const char *image = NULL;
     static const char *names[] = {"wifi","dual","map","motion","ble","tools","signal","lan","gps","capture","console","device"};

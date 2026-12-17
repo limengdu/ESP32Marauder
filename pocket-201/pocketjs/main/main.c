@@ -25,7 +25,7 @@
 #include "bench.h"
 #endif
 
-enum { FRAME_US = 1000000 / 30 };
+enum { FRAME_US = 1000000 / 60 };
 static atomic_int voltage = -1;
 static atomic_uint last_sample;
 static int clock_base = -1;
@@ -57,10 +57,14 @@ static uint32_t classes(void *context)
     return POCKET_INPUT_CLASS_CONTACT;
 }
 
+static int64_t last_touch_us;
+
 static int32_t poll_touch(void *context, pocket_input_frame_builder *builder)
 {
     int x = 0, y = 0;
+    int64_t t0 = esp_timer_get_time();
     bool down = touch_read(&x, &y);
+    last_touch_us = esp_timer_get_time() - t0;
 #ifdef POCKET_BENCH
     down = bench_input(&x, &y);
 #endif
@@ -75,9 +79,9 @@ static const pocket_input_source_v1 input = {
     .struct_size = sizeof(input), .classes = classes, .poll = poll_touch,
 };
 
-static int read_number(JSContext *js, JSValue board, const char *name)
+static int read_atom(JSContext *js, JSValue board, JSAtom atom)
 {
-    JSValue value = JS_GetPropertyStr(js, board, name);
+    JSValue value = JS_GetProperty(js, board, atom);
     int32_t number = -1;
     if (JS_IsNumber(value)) JS_ToInt32(js, &number, value);
     JS_FreeValue(js, value);
@@ -195,10 +199,24 @@ void app_main(void)
     JSValue board = JS_GetPropertyStr(js, global, "pocketBoard");
     JS_FreeValue(js, global);
     ESP_ERROR_CHECK(JS_IsObject(board) ? ESP_OK : ESP_ERR_INVALID_STATE);
-    JS_SetPropertyStr(js, board, "language", JS_NewInt32(js, language));
-    JS_SetPropertyStr(js, board, "shortSwipe", JS_NewInt32(js, short_swipe));
+    JSAtom a_pull = JS_NewAtom(js, "pull"), a_route = JS_NewAtom(js, "route"), a_parent = JS_NewAtom(js, "parent");
+    JSAtom a_x = JS_NewAtom(js, "x"), a_y = JS_NewAtom(js, "y"), a_slide = JS_NewAtom(js, "slide");
+    JSAtom a_pressed = JS_NewAtom(js, "pressed"), a_press_amt = JS_NewAtom(js, "pressAmt");
+    JSAtom a_press_x = JS_NewAtom(js, "pressX"), a_press_y = JS_NewAtom(js, "pressY");
+    JSAtom a_ripple_x = JS_NewAtom(js, "rippleX"), a_ripple_y = JS_NewAtom(js, "rippleY");
+    JSAtom a_ripple_p = JS_NewAtom(js, "rippleP"), a_scroll_a = JS_NewAtom(js, "scrollA");
+    JSAtom a_scroll_over = JS_NewAtom(js, "scrollOver"), a_boot_p = JS_NewAtom(js, "bootP");
+    JSAtom a_pulse = JS_NewAtom(js, "pulse"), a_paint = JS_NewAtom(js, "paint");
+    JSAtom a_slot = JS_NewAtom(js, "slot"), a_minute = JS_NewAtom(js, "minute");
+    JSAtom a_language = JS_NewAtom(js, "language"), a_short_swipe = JS_NewAtom(js, "shortSwipe");
+    JSAtom a_mv = JS_NewAtom(js, "mv"), a_second = JS_NewAtom(js, "second"), a_level = JS_NewAtom(js, "level");
+    JS_SetProperty(js, board, a_language, JS_NewInt32(js, language));
+    JS_SetProperty(js, board, a_short_swipe, JS_NewInt32(js, short_swipe));
     printf("C5 PocketJS booted bundle=%u\n", (unsigned)package.size);
     unsigned last_report = 0;
+    int last_mv = -999, last_minute = -999;
+    int64_t next_frame = esp_timer_get_time();
+    int busy_streak = 0;
     for (;;) {
         const int64_t start = esp_timer_get_time();
         unsigned ms = start / 1000;
@@ -207,11 +225,19 @@ void app_main(void)
         publish_stats(js, board, start);
         int minute = clock_base < 0 ? -1 : ((clock_base + seconds) % 86400) / 60;
         int mv = ms - atomic_load(&last_sample) > 7000 ? -1 : atomic_load(&voltage);
-        JS_SetPropertyStr(js, board, "mv", JS_NewInt32(js, mv));
-        JS_SetPropertyStr(js, board, "minute", JS_NewInt32(js, minute));
-        JS_SetPropertyStr(js, board, "second", JS_NewFloat64(js, start / 1000000.0));
+        if (mv != last_mv) {
+            JS_SetProperty(js, board, a_mv, JS_NewInt32(js, mv));
+            last_mv = mv;
+        }
+        if (minute != last_minute) {
+            JS_SetProperty(js, board, a_minute, JS_NewInt32(js, minute));
+            last_minute = minute;
+        }
+        JS_SetProperty(js, board, a_second, JS_NewFloat64(js, start / 1000000.0));
         network_update(js, board);
+        int64_t t_tick0 = esp_timer_get_time();
         int32_t status = pocket_runtime_tick(runtime);
+        int64_t tick_us = esp_timer_get_time() - t_tick0;
         if (status != POCKET_STATUS_OK) {
             printf("C5 tick status=%ld guest=%s\n", (long)status, pocket_guest_idf_error(guest));
             if (pocket_runtime_present(runtime) != POCKET_STATUS_OK) {
@@ -220,21 +246,35 @@ void app_main(void)
             }
         }
         motion_t motion = {
-            .pull = read_number(js, board, "pull"),
-            .route = read_number(js, board, "route"), .parent = read_number(js, board, "parent"),
-            .x = read_number(js, board, "x"), .y = read_number(js, board, "y"),
-            .slide = read_number(js, board, "slide"), .pressed = read_number(js, board, "pressed"),
+            .pull = read_atom(js, board, a_pull),
+            .route = read_atom(js, board, a_route), .parent = read_atom(js, board, a_parent),
+            .x = read_atom(js, board, a_x), .y = read_atom(js, board, a_y),
+            .slide = read_atom(js, board, a_slide), .pressed = read_atom(js, board, a_pressed),
+            .press_amt = read_atom(js, board, a_press_amt),
+            .press_x = read_atom(js, board, a_press_x),
+            .press_y = read_atom(js, board, a_press_y),
+            .ripple_x = read_atom(js, board, a_ripple_x),
+            .ripple_y = read_atom(js, board, a_ripple_y),
+            .ripple_p = read_atom(js, board, a_ripple_p),
+            .scroll_a = read_atom(js, board, a_scroll_a),
+            .scroll_over = read_atom(js, board, a_scroll_over),
+            .boot_p = read_atom(js, board, a_boot_p),
+            .pulse = read_atom(js, board, a_pulse),
         };
-        JSValue batch = JS_GetPropertyStr(js, board, "paint");
+        JSValue batch = JS_GetProperty(js, board, a_paint);
         size_t bytes = 0;
         const uint16_t *commands = JS_IsObject(batch) ?
             (const uint16_t *)JS_GetArrayBuffer(js, &bytes, batch) : NULL;
-        layers_present(read_number(js, board, "slot"), motion, commands, bytes / sizeof(uint16_t));
+        int64_t t_draw0 = esp_timer_get_time();
+        layers_present(read_atom(js, board, a_slot), motion, commands, bytes / sizeof(uint16_t));
+        int64_t draw_us = esp_timer_get_time() - t_draw0;
         JS_FreeValue(js, batch);
-        int new_time = read_number(js, board, "minute");
-        if (new_time != minute && new_time >= 0 && new_time < 1440)
+        int new_time = read_atom(js, board, a_minute);
+        if (new_time != minute && new_time >= 0 && new_time < 1440) {
             clock_base = (new_time * 60 + 86400 - seconds%86400)%86400;
-        int selected = read_number(js, board, "language");
+            last_minute = new_time;
+        }
+        int selected = read_atom(js, board, a_language);
         if (selected >= 0 && selected <= 1 && selected != language) {
             language = selected;
 #ifndef POCKET_BENCH
@@ -242,7 +282,7 @@ void app_main(void)
                 ESP_ERROR_CHECK(nvs_commit(preferences));
 #endif
         }
-        int travel = read_number(js, board, "shortSwipe");
+        int travel = read_atom(js, board, a_short_swipe);
         if (travel >= 0 && travel <= 1 && travel != short_swipe) {
             short_swipe = travel;
 #ifndef POCKET_BENCH
@@ -254,15 +294,28 @@ void app_main(void)
             char report[140];
             int length = snprintf(report, sizeof(report),
                 "C5 status ms=%u touch=%d mv=%d pct=%d lang=%u route=%d internal=%u psram=%u stack=%u\n",
-                ms, ready, mv, read_number(js, board, "level"), language, motion.route, (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL),
+                ms, ready, mv, read_atom(js, board, a_level), language, motion.route, (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL),
                 (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM), (unsigned)uxTaskGetStackHighWaterMark(NULL));
             if (length > 0 && length < sizeof(report)) usb_serial_jtag_write_bytes(report, length, 0);
             last_report = ms;
         }
 #ifdef POCKET_BENCH
-        bench_frame(js, board, start);
+        bench_frame(js, board, start, tick_us, last_touch_us, draw_us);
+#else
+        (void)tick_us;
+        (void)last_touch_us;
+        (void)draw_us;
 #endif
-        int64_t left = FRAME_US - (esp_timer_get_time()-start);
-        vTaskDelay(left > 1000 ? pdMS_TO_TICKS(left/1000) : 1);
+        int64_t now = esp_timer_get_time();
+        next_frame += FRAME_US;
+        if (next_frame < now - FRAME_US * 2) next_frame = now;
+        int64_t left = next_frame - now;
+        if (left >= 1000) {
+            vTaskDelay(pdMS_TO_TICKS(left / 1000));
+            busy_streak = 0;
+        } else if (++busy_streak >= 8) {
+            vTaskDelay(1);
+            busy_streak = 0;
+        }
     }
 }

@@ -4,7 +4,7 @@ import { onFrame } from "@pocketjs/framework/solid/lifecycle";
 import { createGesture } from "@pocketjs/framework/gesture";
 import { createScroller } from "@pocketjs/framework/kinetics";
 import { networkPanel } from "./network.tsx";
-import { estimate, pageTarget, panelCommit, panelHandle } from "./controls.ts";
+import { createSpring, estimate, pageTarget, panelCommit, panelHandle, rubberBand } from "./controls.ts";
 import { preview } from "./preview.js";
 import { tiles, words } from "./catalog.ts";
 
@@ -13,7 +13,8 @@ const white = "#f5f8fc", gray = "#afbdcd", blue = "#51c8ff", green = "#51e2af";
 const labels: Record<string,string[]> = words;
 const pad = (n:number) => n < 10 ? "0"+n : ""+n;
 const board = { mv:-1, second:0, minute:-1, link:null, stats:null, language:1, screen:"home", x:0, y:0, slide:0, route:0, parent:0, pressed:-1, slot:0, paint:null as ArrayBuffer|null,
-  pull:0, shortSwipe:1, level:-1, networkAction:0, networkName:"", networkKey:"", networkState:0 };
+  pull:0, shortSwipe:1, level:-1, networkAction:0, networkName:"", networkKey:"", networkState:0,
+  pressAmt:0, pressX:0, pressY:0, rippleX:0, rippleY:0, rippleP:0, scrollA:0, scrollOver:0, bootP:0, pulse:0 };
 (globalThis as typeof globalThis & { pocketBoard: typeof board }).pocketBoard = board;
 
 export default function Launcher() {
@@ -26,7 +27,7 @@ export default function Launcher() {
   const [scene,setScene] = createSignal("idle");
   const [renderX,setRenderX] = createSignal(0);
   const setPressed = (id:number)=>{ board.pressed=id; };
-  let prime=0;
+  let prime=0, menuKey="";
   const layer = (id:string)=>id==="home"?0:id==="preview"?1:id==="quick"?3:id==="settings"?4:2;
   const [level,setLevel] = createSignal(-1);
   const [clock,setClock] = createSignal("--:--");
@@ -36,21 +37,31 @@ export default function Launcher() {
     get level(){return board.level;}, get stats(){return board.stats;},
     get networkState(){return board.networkState;}, get link(){return board.link;}
   },toggleLanguage);
-  const page = createScroller({ max:()=>W, extent:()=>W, overscroll:18 });
-  const pull = createScroller({ max:()=>H, extent:()=>H, overscroll:0 });
+  const pageSpring = createSpring({ stiffness: 460, damping: 38, precision: 0.4, vPrecision: 10 });
+  const pullSpring = createSpring({ stiffness: 560, damping: 45, precision: 0.5, vPrecision: 14 });
+  const slideSpring = createSpring({ stiffness: 760, damping: 54, precision: 0.6, vPrecision: 18 });
+  const pressSpring = createSpring({ stiffness: 920, damping: 46, precision: 1, vPrecision: 20 });
+  const bootSpring = createSpring({ stiffness: 260, damping: 29, initial: 0, precision: 1, vPrecision: 12 });
   const isMenu = ()=>layer(screen())>=3;
   let startPage=0, hiding=false, blocked=false, tapReady=false, cooldown=0;
-  function settle(open:boolean) {
+  let pageDragRaw=0, pullDragStart=0, slideDragStart=0, pressedTile=-1;
+  let bootStarted=false, prevSecond=0, rippleAge=-1, scrollHold=0;
+  function triggerRipple(x:number,y:number) {
+    board.rippleX=Math.round(x);
+    board.rippleY=Math.round(y);
+    rippleAge=0;
+  }
+  function settle(open:boolean, vy=0) {
     hiding=!open;
-    pull.scrollTo(open?H:0,{durMs:open?155:115});
+    const clampedV=Math.max(-2200,Math.min(2200,vy));
+    pullSpring.set(open?H:0, clampedV);
   }
   function toggleLanguage() {
     board.language=1-language();
     setLanguage(board.language);
     prime=-1;
   }
-  const list = createScroller({ max:()=>panels.limit, extent:()=>Math.max(1,panels.bottom-TOP), overscroll:18 });
-  const slide = createScroller({ max:()=>W, extent:()=>W, overscroll:0 });
+  const list = createScroller({ max:()=>panels.limit, extent:()=>Math.max(1,panels.bottom-TOP), overscroll:28 });
   const routes:string[] = [];
   let closing = false, axis = "", lastMv = -1, lastMinute = -2;
 
@@ -62,29 +73,30 @@ export default function Launcher() {
       list.scrollTo(0,{immediate:true});
     }
     setScreen(id);
-    slide.scrollTo(W,{immediate:true});
-    slide.scrollTo(0,{durMs:165});
+    slideSpring.snap(W);
+    slideSpring.set(0,0);
   }
-  function back() {
+  function back(vx=0) {
     if (isMenu()) { settle(false); return; }
     if (!routes.length) return;
     if (screen()==="network") wifi.clear();
     closing = true;
-    slide.scrollTo(W,{durMs:150});
+    slideSpring.set(W, Math.max(0, Math.min(2200, vx)));
   }
   function tileAt(x:number,y:number) {
     const col = x>=120 ? 1 : 0, row = Math.floor((y-40)/78);
     if (row<0 || row>2 || x<8 || x>=232 || Math.abs(120-x)<3 || (y-40)%78>=73) return -1;
-    return (page.offset()>120?6:0)+row*2+col;
+    return (pageSpring.value>120?6:0)+row*2+col;
   }
   function tap(x:number,y:number) {
     if (closing || hiding || blocked || !tapReady) return;
     if (screen()==="home") {
-      if (y>=270) { page.scrollTo(x<120?0:W); return; }
+      if (y>=270) { pageSpring.set(x<120?0:W,0); triggerRipple(x,y); return; }
       const id = tileAt(x,y);
       if (id>=0) open(tiles[id].key);
     } else if (screen()==="preview") {
       const result=panels.tap(x,y);
+      if (result!==undefined) triggerRipple(x,y);
       if (typeof result==="object") {
         if (wifi.reconnect(result.reconnect)) open("network");
         return;
@@ -93,24 +105,28 @@ export default function Launcher() {
       if (result==="home") routes.length=1;
       if (result==="home" || result==="back") back();
     } else if (panelHandle(screen(),y,true)) {
+      triggerRipple(x,y);
       settle(false);
     } else if (y<TOP) {
+      triggerRipple(x,y);
       if (x<76 && screen()==="network" && wifi.field()) wifi.edit(0);
       else if (x<76) back();
       else if (x>164) { routes.length=1; back(); }
     } else if (screen()==="network") {
+      triggerRipple(x,y);
       wifi.tap(x,y);
     } else if (isMenu()) {
       if (screen()==="quick") {
         if (x<8 || x>=232) return;
-        if (y<104) open("network");
+        if (y<104) { triggerRipple(x,y); open("network"); }
         else if (y>=110 && y<196) {
-          if (x<117) toggleLanguage();
-          else if (x>=123) open("tools");
-        } else if (y>=202 && y<258) open("device");
+          if (x<117) { triggerRipple(x,y); toggleLanguage(); }
+          else if (x>=123) { triggerRipple(x,y); open("tools"); }
+        } else if (y>=202 && y<258) { triggerRipple(x,y); open("device"); }
       } else {
         if ((y-TOP)%54>=49) return;
         const row=Math.floor((y-TOP)/54);
+        if (row<=3) triggerRipple(x,y);
         if (row===0) open("network");
         if (row===1) toggleLanguage();
         if (row===2) {
@@ -121,8 +137,10 @@ export default function Launcher() {
       }
     } else if (screen()==="clock") {
       if (y>=124 && y<177) {
+        triggerRipple(x,y);
         toggleLanguage();
       } else if (y>=182 && y<232 && x>=100) {
+        triggerRipple(x,y);
         const time = Math.max(0,board.minute);
         board.minute = x<167 ? (time+60)%1440 : Math.floor(time/60)*60+(time+1)%60;
       }
@@ -133,27 +151,49 @@ export default function Launcher() {
     tapSlop:5, panSlop:5,
     onDown(c) {
       axis = "";
-      blocked=closing || hiding || board.second<cooldown || slide.offset()>1;
-      tapReady=!isMenu() || pull.offset()>=H-1;
+      if (bootSpring.active) bootSpring.snap(255);
+      blocked=closing || hiding || board.second<cooldown || slideSpring.value>6;
+      tapReady=!isMenu() || pullSpring.value>=H-4;
       if (blocked) return;
-      if (screen()==="home") setPressed(tileAt(c.x,c.y));
+      if (screen()==="home") {
+        const id=tileAt(c.x,c.y);
+        if (id>=0) {
+          pressedTile=id;
+          board.pressX=Math.round(c.x);
+          board.pressY=Math.round(c.y);
+          pressSpring.set(255);
+        }
+      }
       if (screen()==="preview") list.stop();
     },
-    onUp() { setPressed(-1); },
+    onMove(c) {
+      if (pressedTile>=0 && !axis) {
+        board.pressX=Math.round(c.x);
+        board.pressY=Math.round(c.y);
+      }
+    },
+    onUp() { pressSpring.set(0); },
     onTap(c) { tap(c.startX,c.startY); },
     onPanStart(c) {
-      setPressed(-1);
+      pressSpring.set(0);
       if (closing || hiding || blocked) return;
       if (isMenu()) {
         axis="hide";
+        pullDragStart=pullSpring.value;
+        pullSpring.snap(pullDragStart);
       } else if (Math.abs(c.dx)>Math.abs(c.dy)*1.15) {
         if (screen()==="home") {
           axis="page";
-          startPage=page.offset()>=W/2?W:0;
-          page.beginDrag();
+          startPage=pageSpring.value>=W/2?W:0;
+          pageDragRaw=pageSpring.value;
+          pageSpring.snap(pageSpring.value);
         } else if (c.dx>0) {
           if(screen()==="preview" && panels.nested) axis="nested";
-          else { axis="back"; slide.beginDrag(); }
+          else {
+            axis="back";
+            slideDragStart=slideSpring.value;
+            slideSpring.snap(slideDragStart);
+          }
         }
       } else if (screen()==="preview" && c.startY>=TOP) {
         axis="list"; list.beginDrag();
@@ -161,59 +201,97 @@ export default function Launcher() {
         routes.length=0;
         setScreen(c.dy>0?"quick":"settings");
         axis="reveal";
+        pullDragStart=0;
+        pullSpring.snap(0);
       }
     },
     onPanMove(c) {
-      if (axis==="page") page.drag(-c.fdx);
-      if (axis==="back") slide.drag(c.fdx);
+      if (axis==="page") {
+        pageDragRaw-=c.fdx;
+        const displayed=pageDragRaw<0?-rubberBand(-pageDragRaw,W,28):pageDragRaw>W?W+rubberBand(pageDragRaw-W,W,28):pageDragRaw;
+        pageSpring.snap(displayed);
+      }
+      if (axis==="back") slideSpring.snap(Math.min(W,Math.max(0,slideDragStart+c.dx)));
       if (axis==="list") list.drag(-c.fdy);
       if (axis==="reveal" || axis==="hide") {
-        const distance=(screen()==="quick"?1:-1)*c.dy;
-        pull.scrollTo(Math.min(H,Math.max(0,axis==="reveal"?distance:H+distance*2)),{immediate:true});
+        const quick=screen()==="quick";
+        const delta=(quick?1:-1)*c.dy;
+        let anchor=0;
+        if (axis==="reveal" && delta>0) {
+          const edge=quick?c.startY:H-c.startY;
+          if (edge<=60) anchor=Math.min(edge,delta);
+        }
+        const raw=pullDragStart+delta+anchor;
+        pullSpring.snap(Math.min(H,Math.max(0,raw)));
       }
     },
     onPanEnd(c) {
-      if (axis==="page") page.scrollTo(pageTarget(startPage,c.dx,c.vx,shortSwipe()),{durMs:160});
+      if (axis==="page") {
+        const target=pageTarget(startPage,c.dx,c.vx,shortSwipe());
+        pageSpring.set(target,Math.max(-1800,Math.min(1800,-c.vx)));
+      }
       if (axis==="list") list.endDrag(-c.vy);
       if (axis==="reveal" || axis==="hide") {
         const sign=(screen()==="quick"?1:-1)*(axis==="reveal"?1:-1);
         const opening=axis==="reveal";
         const commit=panelCommit(opening,sign*c.dy,sign*c.vy,panelHandle(screen(),c.startY));
         const sideways=!opening && c.dx>=54 && c.dx>Math.abs(c.dy)*1.5;
-        settle(opening?commit:!(commit || sideways));
+        settle(opening?commit:!(commit || sideways),(screen()==="quick"?1:-1)*c.vy);
       }
       if (axis==="back" || axis==="nested") {
         if (c.dx>=46 || (c.dx>=20 && c.vx>430)) {
           if (axis==="nested") panels.back();
-          else back();
-        } else slide.scrollTo(0,{durMs:140});
+          else back(c.vx);
+        } else slideSpring.set(0,Math.max(-1800,Math.min(1800,c.vx)));
       }
       axis="";
     },
     onCancel() {
-      setPressed(-1);
-      if (axis==="page") page.scrollTo(startPage,{durMs:140});
+      pressSpring.set(0);
+      if (axis==="page") pageSpring.set(startPage,0);
       if (axis==="list") list.endDrag(0);
-      if (axis==="back") slide.scrollTo(0);
-      if (axis==="reveal" || axis==="hide") settle(axis==="hide");
+      if (axis==="back") slideSpring.set(0,0);
+      if (axis==="reveal" || axis==="hide") settle(axis==="hide",0);
       axis="";
     },
   });
   onFrame(()=>{
-    page.step(); list.step(); slide.step(); pull.step();
+    const now=board.second;
+    const dt=prevSecond>0?Math.min(0.05,Math.max(0.004,now-prevSecond)):1/60;
+    prevSecond=now;
+    if (prime>=4 && !bootStarted) {
+      bootStarted=true;
+      bootSpring.snap(0);
+      bootSpring.set(255,0);
+    }
+    pageSpring.step(dt); list.step(); slideSpring.step(dt); pullSpring.step(dt); pressSpring.step(dt); bootSpring.step(dt);
     wifi.update(screen()==="network");
     setShortSwipe(!!board.shortSwipe);
-    if (hiding && pull.offset()<=0.5) {
+    if (hiding && pullSpring.value<=0.5) {
       hiding=false;
       cooldown=board.second+.075;
       routes.length=0;
       setScreen("home");
     }
-    if (closing && slide.offset()>=W-0.5) {
+    if (closing && slideSpring.value>=W-0.5) {
       closing=false;
       if(screen()==="preview") panels.leave();
       setScreen(routes.pop() ?? "home");
-      slide.scrollTo(0,{immediate:true});
+      slideSpring.snap(0);
+    }
+    if (pressedTile>=0 && ((pressSpring.value<=2 && !pressSpring.active) || screen()!=="home" || Math.round(pageSpring.value)!==Math.floor(pressedTile/6)*W)) {
+      if (screen()!=="home" || Math.round(pageSpring.value)!==Math.floor(pressedTile/6)*W) pressSpring.snap(0);
+      pressedTile=-1;
+    }
+    if (rippleAge>=0) {
+      rippleAge+=dt;
+      const u=rippleAge/0.18;
+      if (u>=1) {
+        rippleAge=-1;
+        board.rippleP=0;
+      } else {
+        board.rippleP=Math.max(1,Math.round((1-(1-u)*(1-u))*254));
+      }
     }
     if (lastMv!==board.mv) {
       lastMv=board.mv;
@@ -233,13 +311,29 @@ export default function Launcher() {
         if (Math.round(list.offset())!==target) list.scrollTo(target,{immediate:true});
       }
       panels.offset=Math.round(list.offset());
+      if (list.state()!=="idle" || axis==="list") scrollHold=0.45;
+      else if (scrollHold>0) scrollHold=Math.max(0,scrollHold-dt);
+      board.scrollA=Math.round(Math.min(1,scrollHold/0.35)*255);
+      const rawY=list.offset();
+      board.scrollOver=rawY<0?Math.round(rawY):rawY>panels.limit?Math.round(rawY-panels.limit):0;
+    } else {
+      scrollHold=0;
+      board.scrollA=0;
+      board.scrollOver=0;
     }
-    board.pull=Math.round(pull.offset());
+    board.pull=Math.round(pullSpring.value);
     board.screen=active?panels.id:screen();
     board.route=layer(screen());
     board.parent=layer(routes[routes.length-1] ?? "home");
-    board.slide=Math.round(slide.offset());
+    board.slide=Math.round(slideSpring.value);
+    board.pressed=pressedTile;
+    board.pressAmt=Math.round(pressSpring.value);
+    board.bootP=bootStarted?Math.round(bootSpring.value):0;
+    board.pulse=board.networkState===1 && (screen()==="quick" || screen()==="network")
+      ? Math.round((0.5-0.5*Math.cos(now*5.0))*255) : 0;
+    const curMenuKey = isMenu() ? screen()+"|"+language()+"|"+level()+"|"+clock()+"|"+(shortSwipe()?1:0)+"|"+board.networkState : "";
     if (prime<0) {
+      if (isMenu()) menuKey=curMenuKey;
       board.slot=isMenu()?board.route+2:active?4:3;
       setScene(active?"idle":screen());
       prime=0;
@@ -250,7 +344,8 @@ export default function Launcher() {
     } else if (prime<4) {
       board.slot=prime++===2?5:6;
       setScene(board.slot===5?"quick":"settings");
-    } else if (isMenu() && board.pull===H && !axis && !hiding) {
+    } else if (isMenu() && board.pull===H && !axis && !hiding && curMenuKey!==menuKey) {
+      menuKey=curMenuKey;
       board.slot=board.route+2;
       setScene(screen());
     } else if (screen()==="home" || active || isMenu()) {
@@ -260,7 +355,7 @@ export default function Launcher() {
       board.slot=3;
       setScene(screen());
     }
-    board.x=Math.round(page.offset());
+    board.x=Math.round(pageSpring.value);
     board.y=active?Math.round(list.offset()):0;
   });
 
@@ -286,10 +381,6 @@ export default function Launcher() {
             </View>
           }</For>
         </View>
-        <For each={[0,1]}>{i=>
-          <View class="absolute top-[282] h-[4] rounded-[2px]" style={{insetL:108+i*15,
-            width:(renderX()>=120?1:0)===i?10:5,bgColor:(renderX()>=120?1:0)===i?white:gray}}/>
-        }</For>
       </Show>
       <Show when={scene()!=="home" && scene()!=="idle"}>
         <View class="absolute left-0 top-0 w-full h-full overflow-hidden bg-black">
