@@ -2,6 +2,7 @@
 #include "capture.h"
 #include "csi.h"
 #include "csi_model.h"
+#include "detect.h"
 #include "network.h"
 #include "scanner.h"
 #include "esp_heap_caps.h"
@@ -310,6 +311,7 @@ static void start_session(JSContext *js, JSValue board, int32_t cmd, int64_t now
     csi_stop();
     ble_stop();
     capture_stop();
+    detect_stop();
 
     char req_target[32] = "";
     char req_ssid[33] = "";

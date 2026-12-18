@@ -80,7 +80,7 @@ static int corner(int row, int h, int radius, bool lower)
 static void box(uint16_t *pixels, int x, int y, int w, int h, int flags, uint16_t color)
 {
     int radius = flags & 63;
-    if (w > WIDTH || h > HEIGHT || radius > 32) return;
+    if (w > WIDTH || h > ROW_COUNT || radius > 32) return;
     const uint16_t be = __builtin_bswap16(color);
     const int bot_r_l = (flags & 64) ? 24 : radius;
     const int bot_r_r = (flags & 128) ? 24 : radius;
@@ -474,8 +474,9 @@ void menu_paint(uint16_t *pixels, const uint16_t *commands, size_t words)
                    i + 8 + 2 * v[4] <= words) {
             int w = v[3], cnt = v[4], h = v[7];
             bool in_band = (y >= 0 && y + h <= HEIGHT) || (y >= HEIGHT && y + h <= ROW_COUNT);
-            if (labels && label_count < MAX_LABELS && x >= 0 && x + w <= WIDTH && h > 0 && h <= 28 && in_band) {
-                label_t *label = labels + label_count++;
+            if (x >= 0 && x + w <= WIDTH && h > 0 && h <= 28 && in_band) {
+                label_t static_label;
+                label_t *label = (labels && label_count < MAX_LABELS) ? (labels + label_count++) : &static_label;
                 *label = (label_t){
                     .x = x, .y = y, .width = w, .h = h, .count = cnt,
                     .length = 0, .offset = 0, .paper = v[5], .color = v[6]
@@ -486,7 +487,7 @@ void menu_paint(uint16_t *pixels, const uint16_t *commands, size_t words)
                     label->length += label->advance[j];
                 }
                 int distance = label->length - label->width;
-                draw_label(pixels, label, 0, distance > 0 ? distance : 0);
+                draw_label(pixels, label, 0, label == &static_label ? 0 : (distance > 0 ? distance : 0));
             }
             i += 8 + 2 * cnt;
         } else if (v[0] == 4 && i + 15 <= words) {

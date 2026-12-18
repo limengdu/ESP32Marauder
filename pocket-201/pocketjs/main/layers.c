@@ -22,9 +22,10 @@ enum {
     HOME, PREVIEW, DETAIL, QUICK, SETTINGS, SNAP,
     SNAP_MAX = 4, SNAP_NONE = 0, SNAP_PUSH = 1, SNAP_POP = 2, SNAP_CLEAR = 3,
     TOP = 48, BODY = 40, BOTTOM = 270, DMA_SLOTS = 2, CHUNK_ROWS = 32,
+    HOME_PAGES = 3, HOME_TILES = 15,
     LCD_DC = 1, LCD_CS = 0, LCD_CLK = 8, LCD_MOSI = 10
 };
-static uint16_t *frame, *pages[2], *preview, *detail, *menus[2], *snap_stack[SNAP_MAX], *dma_slots[DMA_SLOTS];
+static uint16_t *frame, *pages[HOME_PAGES], *preview, *detail, *menus[2], *snap_stack[SNAP_MAX], *dma_slots[DMA_SLOTS];
 static uint16_t scratch[WIDTH];
 static pocket_rect area;
 static pocket_surface buffer;
@@ -157,8 +158,9 @@ const pocket_display_output_v1 *layers_start(void)
     }
     printf("C5 display dma=%dx%dx%d spi=%dMHz\n", DMA_SLOTS, WIDTH, CHUNK_ROWS, POCKET_LCD_SPI_HZ / 1000000);
     frame = allocate(PIXELS, MALLOC_CAP_SPIRAM);
-    pages[0] = allocate(PIXELS, MALLOC_CAP_SPIRAM);
-    pages[1] = allocate(PIXELS, MALLOC_CAP_SPIRAM);
+    for (int i = 0; i < HOME_PAGES; i++) {
+        pages[i] = allocate(PIXELS, MALLOC_CAP_SPIRAM);
+    }
     preview = allocate(WIDTH * (HEIGHT + MENU_ROWS), MALLOC_CAP_SPIRAM);
     detail = allocate(PIXELS, MALLOC_CAP_SPIRAM);
     menus[0] = allocate(PIXELS, MALLOC_CAP_SPIRAM);
@@ -176,12 +178,16 @@ static void copy_pixels(uint16_t *dst, const uint16_t *src, int count)
 
 static void cache(int slot)
 {
-    if (slot == 0 || slot == 1) {
+    if (slot >= 0 && slot < HOME_PAGES) {
         copy_pixels(pages[slot], frame, PIXELS);
-        memcpy(pages[1 - slot], pages[slot], BODY * WIDTH * 2);
+        for (int i = 0; i < HOME_PAGES; i++) {
+            if (i != slot) memcpy(pages[i], pages[slot], BODY * WIDTH * 2);
+        }
     } else if (slot == 4) {
         copy_pixels(pages[0], frame, BODY * WIDTH);
-        memcpy(pages[1], pages[0], BODY * WIDTH * 2);
+        for (int i = 1; i < HOME_PAGES; i++) {
+            memcpy(pages[i], pages[0], BODY * WIDTH * 2);
+        }
     } else if (slot == 5 || slot == 6) {
         copy_pixels(menus[slot - 5], frame, PIXELS);
     } else if (slot == 3) {
@@ -229,34 +235,40 @@ static void draw_indicator(uint16_t *dst, int y, motion_t m)
 {
     memset(dst, 0, WIDTH * 2);
     if (y < 281 || y > 284) return;
-    int px = m.x < 0 ? 0 : m.x > WIDTH ? WIDTH : m.x;
-    int p = (px * 256) / WIDTH;
-    int w0 = 14 - ((9 * p) >> 8);
-    int w1 = 5 + ((9 * p) >> 8);
-    int left0 = 108;
+    const int max_x = WIDTH * (HOME_PAGES - 1);
+    int px = m.x < 0 ? 0 : m.x > max_x ? max_x : m.x;
+    int w[HOME_PAGES];
+    int p[HOME_PAGES];
+    int total = 6 * (HOME_PAGES - 1);
+    for (int k = 0; k < HOME_PAGES; k++) {
+        int d = px - k * WIDTH;
+        if (d < 0) d = -d;
+        p[k] = d < WIDTH ? 256 - (d * 256) / WIDTH : 0;
+        w[k] = 5 + ((9 * p[k]) >> 8);
+        total += w[k];
+    }
+    int left = (WIDTH - total) / 2;
     if (m.x < 0) {
         int extra = (-m.x) / 6;
         if (extra > 4) extra = 4;
-        left0 -= extra;
-        w0 += extra;
-    } else if (m.x > WIDTH) {
-        int extra = (m.x - WIDTH) / 6;
+        left -= extra;
+        w[0] += extra;
+    } else if (m.x > max_x) {
+        int extra = (m.x - max_x) / 6;
         if (extra > 4) extra = 4;
-        w1 += extra;
+        w[HOME_PAGES - 1] += extra;
     }
-    int left1 = left0 + w0 + 6;
-    uint32_t a0 = (uint32_t)((256 - p) >> 3);
-    uint32_t a1 = (uint32_t)(p >> 3);
-    uint16_t c0 = blend565_be(__builtin_bswap16(0x5b0e), 0xf7df, a0);
-    uint16_t c1 = blend565_be(__builtin_bswap16(0x5b0e), 0xf7df, a1);
-    if (m.boot_p < 255) {
-        uint32_t bk = (uint32_t)((m.boot_p * 32) / 255);
-        c0 = dim565_be(c0, bk);
-        c1 = dim565_be(c1, bk);
-    }
+    uint32_t bk = m.boot_p < 255 ? (uint32_t)((m.boot_p * 32) / 255) : 32;
     int cap = (y == 281 || y == 284) ? 1 : 0;
-    for (int i = cap; i < w0 - cap; i++) dst[left0 + i] = c0;
-    for (int i = cap; i < w1 - cap; i++) dst[left1 + i] = c1;
+    for (int k = 0; k < HOME_PAGES; k++) {
+        uint16_t c = blend565_be(__builtin_bswap16(0x5b0e), 0xf7df, (uint32_t)(p[k] >> 3));
+        if (bk < 32) c = dim565_be(c, bk);
+        for (int i = cap; i < w[k] - cap; i++) {
+            int pos = left + i;
+            if (pos >= 0 && pos < WIDTH) dst[pos] = c;
+        }
+        left += w[k] + 6;
+    }
 }
 
 static void render_home_row(uint16_t *dst, int n, int y, motion_t m, int offset_x)
@@ -266,7 +278,10 @@ static void render_home_row(uint16_t *dst, int n, int y, motion_t m, int offset_
         return;
     }
     if (y < BODY) {
-        memcpy(dst, pages[m.x >= WIDTH / 2] + y * WIDTH + offset_x, n * 2);
+        int pg = (m.x + WIDTH / 2) / WIDTH;
+        if (pg < 0) pg = 0;
+        if (pg >= HOME_PAGES) pg = HOME_PAGES - 1;
+        memcpy(dst, pages[pg] + y * WIDTH + offset_x, n * 2);
         if (m.boot_p < 255) dim_row(dst, n, (uint32_t)((m.boot_p * 32) / 255));
         return;
     }
@@ -302,7 +317,7 @@ static void render_home_row(uint16_t *dst, int n, int y, motion_t m, int offset_
     while (rem > 0) {
         int size = x < 0 ? -x : WIDTH - x % WIDTH;
         if (size > rem) size = rem;
-        if (x < 0 || x >= WIDTH * 2) memset(out, 0, size * 2);
+        if (x < 0 || x >= WIDTH * HOME_PAGES) memset(out, 0, size * 2);
         else memcpy(out, pages[x / WIDTH] + sy * WIDTH + x % WIDTH, size * 2);
         out += size;
         rem -= size;
@@ -393,7 +408,7 @@ static void render_base_row(uint16_t *dst, int n, int route, int y, motion_t m, 
 
 static void apply_tile_press(uint16_t *strip_buf, int y0, int y1, motion_t m)
 {
-    if (m.route != HOME || m.slide || m.pressed < 0 || m.pressed >= 12 ||
+    if (m.route != HOME || m.slide || m.pressed < 0 || m.pressed >= HOME_TILES ||
         m.press_amt <= 0 || m.x != (m.pressed / 6) * WIDTH) return;
     int idx = m.pressed;
     int left = 8 + (idx % 2) * 115;
@@ -567,7 +582,7 @@ static void submit_band(int y0, int y1, motion_t m, bool final_async)
 
 static void tile_band(int idx, int *y0, int *y1)
 {
-    if (idx < 0 || idx >= 12) return;
+    if (idx < 0 || idx >= HOME_TILES) return;
     int top = BODY + ((idx % 6) / 2) * 78;
     int btm = top + 74;
     if (top < *y0) *y0 = top;

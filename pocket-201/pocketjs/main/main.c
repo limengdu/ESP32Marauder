@@ -12,6 +12,8 @@
 #include "ble.h"
 #include "capture.h"
 #include "csi.h"
+#include "detect.h"
+#include "lan.h"
 #include "layers.h"
 #include "network.h"
 #include "position.h"
@@ -239,6 +241,10 @@ static void receive_usb(int seconds)
                 capture_trigger_export();
             } else if (!overflow && strcmp(line, "CAPTEST") == 0) {
                 capture_trigger_diag(3);
+            } else if (!overflow && strcmp(line, "LANTEST") == 0) {
+                lan_trigger_diag();
+            } else if (!overflow && strcmp(line, "DETECTTEST") == 0) {
+                detect_trigger_diag(3);
             }
             used = 0;
             overflow = false;
@@ -298,6 +304,8 @@ void app_main(void)
             fixed_channel = saved;
     }
     scanner_init();
+    lan_init();
+    detect_init();
     ble_init();
     capture_init();
 #ifdef POCKET_BENCH
@@ -359,6 +367,8 @@ void app_main(void)
     JS_SetProperty(js, board, a_chan_hop, JS_NewInt32(js, chan_hop));
     JS_SetProperty(js, board, a_fixed_ch, JS_NewInt32(js, fixed_channel));
     scanner_publish_initial(js, board);
+    lan_publish_initial(js, board);
+    detect_publish_initial(js, board);
     ble_publish_initial(js, board);
     network_restore(js, board);
     ble_start();
@@ -388,6 +398,8 @@ void app_main(void)
         JS_SetProperty(js, board, a_second, JS_NewFloat64(js, start / 1000000.0));
         sync_map_save(js, board, a_map_save);
         network_update(js, board, ui_busy);
+        lan_update(js, board, ui_busy);
+        detect_update(js, board, ui_busy);
         scanner_update(js, board, scan_duration, chan_hop != 0, fixed_channel, ui_busy);
         csi_update(js, board, ui_busy);
         ble_update(js, board, ui_busy);

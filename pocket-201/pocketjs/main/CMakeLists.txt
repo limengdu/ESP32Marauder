@@ -1,4 +1,4 @@
-idf_component_register(SRCS "main.c" "layers.c" "menu.c" "network.c" "position.c" "scanner.c" "storage.c" "csi_model.c" "csi.c" "ble_adv.c" "ble.c" "pcap_buf.c" "capture.c" "board/battery.c" "board/display.c"
+idf_component_register(SRCS "main.c" "layers.c" "menu.c" "network.c" "lan_util.c" "lan.c" "detect_core.c" "detect.c" "position.c" "scanner.c" "storage.c" "csi_model.c" "csi.c" "ble_adv.c" "ble.c" "pcap_buf.c" "capture.c" "board/battery.c" "board/display.c"
                        INCLUDE_DIRS "board"
                        PRIV_REQUIRES pocket_runtime pocket_guest_quickjs
                                      esp_adc esp_driver_usb_serial_jtag esp_driver_spi esp_driver_gpio esp_driver_i2c esp_timer

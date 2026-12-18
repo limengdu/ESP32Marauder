@@ -2,6 +2,7 @@
 #include "ble_adv.h"
 #include "capture.h"
 #include "csi.h"
+#include "detect.h"
 #include "scanner.h"
 #include "storage.h"
 #include "esp_timer.h"
@@ -488,6 +489,7 @@ void ble_update(JSContext *js, JSValue board, bool ui_busy)
             scanner_stop();
             csi_stop();
             capture_stop();
+            detect_stop();
             last_err[0] = 0;
             active_duration_s = diag;
             req_mode = BLE_MODE_SCAN;
@@ -552,6 +554,7 @@ void ble_update(JSContext *js, JSValue board, bool ui_busy)
             scanner_stop();
             csi_stop();
             capture_stop();
+            detect_stop();
             last_err[0] = 0;
             active_duration_s = run_duration_s;
             req_mode = (cmd == BLE_CMD_TRACK) ? BLE_MODE_TRACK : BLE_MODE_SCAN;

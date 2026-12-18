@@ -28,6 +28,15 @@ for (const start of [0,240]) {
   check(20,600,true,false);
   check(-80,-400,true,false);
 }
+// 3-page swiping bounds (0 <-> 240 <-> 480)
+assert.equal(pageTarget(0,-80,0,true,480),240);
+assert.equal(pageTarget(0,80,0,true,480),0);
+assert.equal(pageTarget(240,-80,0,true,480),480);
+assert.equal(pageTarget(240,80,0,true,480),0);
+assert.equal(pageTarget(240,-30,-450,false,480),480);
+assert.equal(pageTarget(240,30,450,false,480),0);
+assert.equal(pageTarget(480,-80,0,true,480),480);
+assert.equal(pageTarget(480,80,0,true,480),240);
 const available=keymap.flat().join("")+" ";
 for (let code=32; code<127; code++) assert.ok(available.includes(String.fromCharCode(code)));
 for (const page of keymap) for (const row of page) assert.equal(row.length,10);
@@ -53,9 +62,10 @@ assert.equal(panelCommit(true,18,600,false),false);
 for (const language of [0,1]) {
   const stats={usb:true,rx:0,syncs:0,internal:4096,psram:8192,revision:101,ble:true};
   const board={language,mv:-1,level:-1,second:0,minute:-1,networkState:0,stats,
-    scanDuration:15,chanHop:1,scanCmd:0,scanTarget:"",scanChannel:0,scan:null as any,
+    scanDuration:15,chanHop:1,fixedChannel:1,scanCmd:0,scanTarget:"",scanChannel:0,scan:null as any,
     csiCmd:0,csiTarget:"",csiSsid:"",csiChannel:0,csi:null as any,
     bleCmd:0,bleTarget:"",bleDuration:15,bleActive:1,ble:null as any,
+    capCmd:0,capMode:0,capDuration:30,capChannel:1,capTarget:"",capture:null as any,
     link:null as null|{name:string,band:string,rssi:number,channel:number,ip:string,mask:string}};
   const ui=preview(board,()=>{ board.language=1-board.language; });
   function draw(idle=true) {
@@ -85,17 +95,20 @@ for (const language of [0,1]) {
     const y=hit.y<296?hit.y:hit.y-296+48-ui.offset;
     return ui.tap(hit.x+hit.w/2,y+hit.h/2);
   }
-  assert.equal(tiles.length,12);
+  assert.equal(tiles.length,15);
   assert.equal(tiles[0].key,"wifi");
   assert.equal(words.wifi[0],"Wi-Fi Scan");
   for(const tile of tiles) {
     ui.enter(tile.key);
     draw();
-    if(tile.key!=="wifi" && tile.key!=="dual") assert.ok(!actions().some(a=>/^(detail|start|beacon|cell|record)/.test(a)));
+    if(tile.key!=="wifi" && tile.key!=="dual" && tile.key!=="clients") assert.ok(!actions().some(a=>/^(detail|start|beacon|cell|record)/.test(a)));
     if(["gps"].includes(tile.key)) assert.deepEqual(actions(),["back","home"]);
     if(tile.key==="capture") assert.ok(actions().includes("capStart") && actions().includes("capMode:0") && actions().includes("go:captureOptions"));
     if(tile.key==="ble") assert.deepEqual(actions(),["bleStart","go:bleOptions"]);
     if(tile.key==="motion") assert.ok(actions().includes("csiMode:passive") && actions().includes("csiMode:selftest") && actions().includes("go:motionTargets"));
+    if(tile.key==="clients") assert.ok(actions().includes("clientsTab:sta") && actions().includes("clientsTab:probe") && actions().includes("startClientsSta"));
+    if(tile.key==="channel") assert.ok(actions().includes("channelTab:lock") && actions().includes("channelTab:traffic") && actions().includes("toggleHop"));
+    if(tile.key==="detect") assert.ok(actions().includes("go:ble") && actions().includes("goCapEvents"));
     if(["lan","signal"].includes(tile.key)) assert.equal(tap("network"),"network");
     if(tile.key==="map") assert.ok(actions().includes("mapTap") && actions().includes("go:plot"));
     if(tile.key==="dual") assert.deepEqual(actions(),["back","home","dualBand:2.4G","dualBand:5G","startDual","cycleDuration"]);
@@ -214,8 +227,7 @@ for (const language of [0,1]) {
   draw();
   assert.deepEqual(actions(),["startScan","go:wifiOptions"]);
   assert.equal(ui.tap(80,260),undefined);
-  ui.enter("tools"); draw();
-  assert.equal(tap("go:myWifi"),"pushNested");
+  ui.enter("myWifi");
   assert.equal(ui.id,"myWifi");
   assert.ok(draw().includes(32));
   tap("band:2.4G");
@@ -914,6 +926,236 @@ assert.equal(spCoarse.active, false);
   assert.ok(mUi.tick(true, false) instanceof ArrayBuffer);
   assert.equal(mUi.back(), "back");
   assert.equal(mapBoard.scanCmd, 2);
+}
+
+// Top-level elevated cards: clients (wildcard stations + probes), channel (lock + live traffic), detect (BLE/Wi-Fi alerts).
+{
+  const elevBoard: any = {
+    mv: 4100, language: 1, minute: 600, second: 10, level: 95,
+    networkState: 0, networkAction: 0, link: null, stats: null,
+    scanDuration: 15, chanHop: 1, fixedChannel: 6, scanCmd: 0, scanTarget: "", scanChannel: 0,
+    scan: {
+      version: 1, active: false, mode: 0, elapsed: 0, progress: 0, duration: 15, channel: 6, apCount: 1,
+      pps: 0, peakPps: 0, totalPkts: 0, mgmtPkts: 0, ctrlPkts: 0, dataPkts: 0, targetPkts: 0,
+      aps: [{ bssid: "50:00:00:00:00:01", ssid: "Lab5G", channel: 149, band: "5G", rssi: -46, auth: "WPA3", selected: false, frames: 8, stations: 1 }],
+      stations: [{ ap: "50:00:00:00:00:01", mac: "CC:11:22:33:44:55", rssi: -54, frames: 4 }],
+      probes: [{ ssid: "MyPhoneProbe", mac: "DD:11:22:33:44:55", rssi: -60, count: 3 }],
+    },
+    bleCmd: 0, bleTarget: "", bleDuration: 15, bleActive: 1,
+    ble: {
+      version: 1, active: false, mode: 0, elapsed: 0, duration: 15, progress: 0, count: 1, alertCount: 1,
+      targetRssi: null, targetFrames: 0,
+      devices: [{ addr: "AA:BB:CC:00:11:22", addrType: 1, name: "Flipper Test", rssi: -55, tag: "flipper", vendor: "Flipper", mfgId: 0, svcUuid: 0x3081, selected: false, frames: 3 }],
+    },
+    capCmd: 0, capMode: 0, capDuration: 30, capChannel: 1, capTarget: "",
+    capture: { version: 1, active: false, mode: 3, channel: 6, target: "", duration: 30, elapsed: 4, progress: 0.13, packets: 12, mgmt: 8, ctrl: 0, data: 4, beacon: 2, probe: 2, deauth: 5, eapol: 2, dropped: 0, pps: 0, bytes: 1024, capacity: 524288, full: false, exported: false, error: "" },
+  };
+  const eUi = preview(elevBoard, () => {});
+  const eTap = (action: string) => {
+    const hit = eUi.actions.find(item => item.action === action);
+    assert.ok(hit, eUi.id + " " + action);
+    if (hit.y >= 296) eUi.offset = Math.max(0, Math.min(eUi.limit, hit.y - 296));
+    const y = hit.y < 296 ? hit.y : hit.y - 296 + 48 - eUi.offset;
+    return eUi.tap(hit.x + hit.w / 2, y + hit.h / 2);
+  };
+
+  eUi.enter("clients");
+  assert.ok(eUi.tick(true, false) instanceof ArrayBuffer);
+  assert.equal(eUi.limit, 0);
+  eTap("startClientsSta");
+  assert.equal(elevBoard.scanCmd, 4);
+  assert.equal(elevBoard.scanTarget, "");
+  elevBoard.scanCmd = 0;
+  elevBoard.scan = { ...elevBoard.scan, version: 2, active: true, mode: 4, staCount: 18 };
+  assert.ok(eUi.tick(true, false) instanceof ArrayBuffer);
+  assert.equal(eUi.limit, 0);
+  assert.ok(eUi.actions.some(a => a.action === "stopScan"));
+  eTap("stopScan");
+  assert.equal(elevBoard.scanCmd, 2);
+  elevBoard.scanCmd = 0;
+  const manyStas = Array.from({ length: 20 }, (_, i) => ({
+    ap: "50:00:00:00:00:01",
+    mac: `CC:11:22:33:44:${i.toString(16).padStart(2, "0")}`,
+    rssi: -45 - i,
+    frames: 10 + i,
+  }));
+  elevBoard.scan = { ...elevBoard.scan, version: 3, active: false, mode: 0, stations: manyStas };
+  assert.ok(eUi.tick(true, false, false) instanceof ArrayBuffer);
+  const cappedStaLimit = eUi.limit;
+  assert.ok(eUi.tick(true, false, true) instanceof ArrayBuffer);
+  assert.ok(eUi.limit > cappedStaLimit);
+  assert.equal(eTap("go:clientsTargets"), "pushNested");
+  assert.ok(eUi.tick(true, false) instanceof ArrayBuffer);
+  assert.equal(eUi.id, "clientsTargets");
+  assert.equal(eTap("pickClientsTarget:0"), "popNested");
+  eUi.back();
+  assert.ok(eUi.tick(true, false) instanceof ArrayBuffer);
+  eTap("clientsTab:probe");
+  assert.ok(eUi.tick(true, false) instanceof ArrayBuffer);
+  eTap("startClientsProbe");
+  assert.equal(elevBoard.scanCmd, 7);
+  assert.equal(elevBoard.scanTarget, "");
+  elevBoard.scanCmd = 0;
+  elevBoard.scan = { ...elevBoard.scan, version: 4, active: true, mode: 7, probeCount: 5 };
+  assert.ok(eUi.tick(true, false) instanceof ArrayBuffer);
+  assert.equal(eUi.limit, 0);
+  assert.equal(eUi.back(), "back");
+  assert.equal(elevBoard.scanCmd, 2);
+  elevBoard.scanCmd = 0;
+  elevBoard.scan = { ...elevBoard.scan, version: 5, active: false, mode: 0 };
+
+  eUi.enter("channel");
+  assert.ok(eUi.tick(true, false, false) instanceof ArrayBuffer);
+  const cappedChLimit = eUi.limit;
+  assert.ok(eUi.tick(true, false, true) instanceof ArrayBuffer);
+  assert.ok(eUi.limit > cappedChLimit);
+  eTap("chBand:5G");
+  assert.ok(eUi.tick(true, false, false) instanceof ArrayBuffer);
+  assert.ok(eUi.tick(true, false, true) instanceof ArrayBuffer);
+  eTap("setCh:36");
+  assert.equal(elevBoard.fixedChannel, 36);
+  assert.equal(elevBoard.chanHop, 0);
+  eTap("channelTab:traffic");
+  assert.ok(eUi.tick(true, false) instanceof ArrayBuffer);
+  assert.equal(eUi.limit, 0);
+  eTap("startChRaw");
+  assert.equal(elevBoard.scanCmd, 6);
+  assert.equal(elevBoard.scanTarget, "");
+  assert.equal(elevBoard.scanChannel, 36);
+  elevBoard.scanCmd = 0;
+  elevBoard.scan = { ...elevBoard.scan, version: 6, active: true, mode: 6 };
+  assert.ok(eUi.tick(true, false) instanceof ArrayBuffer);
+  assert.equal(eUi.limit, 0);
+  assert.equal(eUi.back(), "back");
+  assert.equal(elevBoard.scanCmd, 2);
+  elevBoard.scanCmd = 0;
+
+  eUi.enter("detect");
+  assert.ok(eUi.tick(true, false) instanceof ArrayBuffer);
+  assert.ok(eUi.actions.some(a => a.action === "detectBle:0"));
+  assert.equal(eTap("detectBle:0"), "pushNested");
+  assert.ok(eUi.tick(true, false) instanceof ArrayBuffer);
+  assert.equal(eUi.id, "bleDetail");
+  eUi.back();
+  assert.ok(eUi.tick(true, false) instanceof ArrayBuffer);
+  assert.equal(eTap("goCapEvents"), "pushNested");
+  assert.ok(eUi.tick(true, false) instanceof ArrayBuffer);
+  assert.equal(eUi.id, "capture");
+
+  // LAN discovery: ARP subnet scan + host detail + ICMP Ping.
+  elevBoard.networkState = 2;
+  elevBoard.link = { name: "citric_5G", band: "5G", channel: 153, rssi: -32, ip: "192.168.1.20", gateway: "192.168.1.1", mask: "255.255.255.0" };
+  elevBoard.lanCmd = 0;
+  elevBoard.lanTarget = "";
+  elevBoard.lan = { version: 1, scanning: false, probed: 0, total: 0, progress: 0, hostCount: 0, pingActive: false, pingTarget: "", pingSent: 0, pingRecv: 0, pingLastMs: null, pingMinMs: null, pingMaxMs: null, pingAvgMs: null, pingDone: false, pingErr: "", hosts: [] };
+  eUi.enter("lan");
+  assert.ok(eUi.tick(true, false) instanceof ArrayBuffer);
+  assert.equal(eUi.limit, 0);
+  assert.ok(eUi.actions.some(a => a.action === "lanScan") && eUi.actions.some(a => a.action === "lanPingGw"));
+  eTap("lanScan");
+  assert.equal(elevBoard.lanCmd, 1);
+  elevBoard.lanCmd = 0;
+  elevBoard.lan = { ...elevBoard.lan, version: 2, scanning: true, probed: 64, total: 254, progress: 0.25, hostCount: 2, hosts: [{ ip: "192.168.1.1", mac: "BA:C5:99:68:2A:75", vendor: "Private", gw: true, self: false, rtt: null }] };
+  assert.ok(eUi.tick(true, false) instanceof ArrayBuffer);
+  assert.equal(eUi.limit, 0);
+  assert.ok(eUi.actions.some(a => a.action === "lanStop"));
+  const manyHosts = Array.from({ length: 12 }, (_, i) => ({
+    ip: `192.168.1.${i + 1}`,
+    mac: `D0:CF:13:00:00:${i.toString(16).padStart(2, "0")}`,
+    vendor: "Espressif",
+    gw: i === 0,
+    self: i === 1,
+    rtt: i === 0 ? 4 : null,
+  }));
+  elevBoard.lan = { ...elevBoard.lan, version: 3, scanning: false, probed: 254, total: 254, progress: 1, hostCount: 12, hosts: manyHosts };
+  assert.ok(eUi.tick(true, false, false) instanceof ArrayBuffer);
+  const cappedLanLimit = eUi.limit;
+  assert.ok(eUi.tick(true, false, true) instanceof ArrayBuffer);
+  assert.ok(eUi.limit > cappedLanLimit);
+  assert.equal(eTap("lanHost:0"), "pushNested");
+  assert.ok(eUi.tick(true, false) instanceof ArrayBuffer);
+  assert.equal(eUi.id, "lanHostDetail");
+  assert.equal(eUi.limit, 0);
+  eTap("lanPingStart");
+  assert.equal(elevBoard.lanCmd, 4);
+  assert.equal(elevBoard.lanTarget, "192.168.1.1");
+  elevBoard.lanCmd = 0;
+  elevBoard.lan = { ...elevBoard.lan, version: 4, pingActive: true, pingTarget: "192.168.1.1", pingSent: 2, pingRecv: 2, pingLastMs: 3, pingMinMs: 2, pingMaxMs: 4, pingAvgMs: 3, pingDone: false };
+  assert.ok(eUi.tick(true, false) instanceof ArrayBuffer);
+  assert.ok(eUi.actions.some(a => a.action === "lanStop"));
+  eUi.back();
+  assert.equal(elevBoard.lanCmd, 2);
+  elevBoard.lanCmd = 0;
+  eUi.leave();
+
+  // Multi-target Signal Finder: pick scanned Wi-Fi AP (mode 11) and BLE device (mode 4) + live RSSI chart.
+  eUi.enter("signal");
+  assert.ok(eUi.tick(true, false) instanceof ArrayBuffer);
+  assert.equal(eUi.limit, 0);
+  assert.equal(eTap("go:signalTargets"), "pushNested");
+  assert.ok(eUi.tick(true, false) instanceof ArrayBuffer);
+  assert.equal(eUi.id, "signalTargets");
+  assert.equal(eTap("pickSigTarget:ap:0"), "popNested");
+  eUi.back();
+  assert.ok(eUi.tick(true, false) instanceof ArrayBuffer);
+  eTap("sigStart");
+  assert.equal(elevBoard.scanCmd, 11);
+  assert.equal(elevBoard.scanTarget, "50:00:00:00:00:01");
+  elevBoard.scanCmd = 0;
+  elevBoard.scan = { ...elevBoard.scan, version: 12, active: true, mode: 11, elapsed: 2, targetRssi: -41 };
+  assert.ok(eUi.tick(true, false) instanceof ArrayBuffer);
+  assert.ok(eUi.actions.some(a => a.action === "sigStop"));
+  eTap("sigStop");
+  assert.equal(elevBoard.scanCmd, 2);
+  elevBoard.scanCmd = 0;
+  elevBoard.scan = { ...elevBoard.scan, version: 13, active: false, mode: 0 };
+  assert.ok(eUi.tick(true, false) instanceof ArrayBuffer);
+  assert.equal(eTap("go:signalTargets"), "pushNested");
+  assert.ok(eUi.tick(true, false) instanceof ArrayBuffer);
+  eTap("sigTab:ble");
+  assert.ok(eUi.tick(true, false) instanceof ArrayBuffer);
+  assert.equal(eTap("pickSigTarget:ble:0"), "popNested");
+  eUi.back();
+  assert.ok(eUi.tick(true, false) instanceof ArrayBuffer);
+  eTap("sigStart");
+  assert.equal(elevBoard.bleCmd, 4);
+  assert.equal(elevBoard.bleTarget, "AA:BB:CC:00:11:22");
+  elevBoard.bleCmd = 0;
+  elevBoard.ble = { ...elevBoard.ble, version: 2, active: true, mode: 4, elapsed: 3, targetRssi: -49 };
+  assert.ok(eUi.tick(true, false) instanceof ArrayBuffer);
+  assert.equal(eUi.back(), "back");
+  assert.equal(elevBoard.bleCmd, 2);
+  elevBoard.bleCmd = 0;
+
+  // Upgraded Security Alerts: Wi-Fi patrol + Deauth/Pine/RemoteID events + BLE unified alerts.
+  elevBoard.detectCmd = 0;
+  elevBoard.detect = {
+    version: 1, active: false, elapsed: 0, channel: 1, pkts: 0, deauth: 0, sae: 0, pine: 0, remoteId: 0, events: []
+  };
+  eUi.enter("detect");
+  assert.ok(eUi.tick(true, false) instanceof ArrayBuffer);
+  eTap("detectStart");
+  assert.equal(elevBoard.detectCmd, 1);
+  elevBoard.detectCmd = 0;
+  elevBoard.detect = {
+    version: 2, active: true, elapsed: 4, channel: 36, pkts: 120, deauth: 3, sae: 0, pine: 1, remoteId: 1,
+    events: [
+      { kind: "deauth", mac: "AA:BB:CC:11:22:33", channel: 6, rssi: -52, count: 3, label: "Deauth 11:22:33" },
+      { kind: "remoteId", mac: "60:60:1F:12:34:56", channel: 6, rssi: -63, count: 1, label: "DJI-TEST-0042" },
+    ]
+  };
+  assert.ok(eUi.tick(true, false) instanceof ArrayBuffer);
+  assert.equal(eUi.limit, 0);
+  assert.ok(eUi.actions.some(a => a.action === "detectStop"));
+  eTap("detectStop");
+  assert.equal(elevBoard.detectCmd, 2);
+  elevBoard.detectCmd = 0;
+  elevBoard.detect = { ...elevBoard.detect, version: 3, active: false };
+  assert.ok(eUi.tick(true, false) instanceof ArrayBuffer);
+  assert.ok(eUi.actions.some(a => a.action === "detectClear") && eUi.actions.some(a => a.action === "detectBle:0"));
+  eTap("detectClear");
+  assert.equal(elevBoard.detectCmd, 3);
+  elevBoard.detectCmd = 0;
 }
 
 console.log("Controls and device data tests passed");

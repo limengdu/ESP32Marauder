@@ -9,6 +9,8 @@ import { preview } from "./preview.js";
 import { tiles, words } from "./catalog.ts";
 
 const W = 240, H = 296, TOP = 48;
+const HOME_PAGES = Math.max(1, Math.ceil(tiles.length / 6));
+const MAX_PAGE_X = (HOME_PAGES - 1) * W;
 const white = "#f5f8fc", gray = "#afbdcd", blue = "#51c8ff", green = "#51e2af";
 const scanDurations = [10, 15, 30, 60, 120, 300];
 const labels: Record<string,string[]> = words;
@@ -20,6 +22,8 @@ const board = { mv:-1, second:0, minute:-1, link:null, stats:null, language:1, s
   csiCmd:0, csiTarget:"", csiSsid:"", csiChannel:0, csi:null as any,
   bleCmd:0, bleTarget:"", bleDuration:15, bleActive:1, ble:null as any, busy:0,
   capCmd:0, capMode:0, capDuration:30, capChannel:1, capTarget:"", capture:null as any,
+  lanCmd:0, lanTarget:"", lan:null as any,
+  detectCmd:0, detect:null as any,
   pressAmt:0, pressX:0, pressY:0, rippleX:0, rippleY:0, rippleP:0, scrollA:0, scrollOver:0, bootP:0, pulse:0 };
 (globalThis as typeof globalThis & { pocketBoard: typeof board }).pocketBoard = board;
 
@@ -68,7 +72,12 @@ export default function Launcher() {
     get capDuration(){return board.capDuration;}, set capDuration(v:number){board.capDuration=v;},
     get capChannel(){return board.capChannel;}, set capChannel(v:number){board.capChannel=v;},
     get capTarget(){return board.capTarget;}, set capTarget(v:string){board.capTarget=v;},
-    get capture(){return board.capture;}
+    get capture(){return board.capture;},
+    get lanCmd(){return board.lanCmd;}, set lanCmd(v:number){board.lanCmd=v;},
+    get lanTarget(){return board.lanTarget;}, set lanTarget(v:string){board.lanTarget=v;},
+    get lan(){return board.lan;},
+    get detectCmd(){return board.detectCmd;}, set detectCmd(v:number){board.detectCmd=v;},
+    get detect(){return board.detect;}
   },toggleLanguage);
   const pageSpring = createSpring({ stiffness: 460, damping: 38, precision: 0.4, vPrecision: 10 });
   const pullSpring = createSpring({ stiffness: 560, damping: 45, precision: 0.5, vPrecision: 14 });
@@ -126,12 +135,19 @@ export default function Launcher() {
   function tileAt(x:number,y:number) {
     const col = x>=120 ? 1 : 0, row = Math.floor((y-40)/78);
     if (row<0 || row>2 || x<8 || x>=232 || Math.abs(120-x)<3 || (y-40)%78>=73) return -1;
-    return (pageSpring.value>120?6:0)+row*2+col;
+    const page = Math.max(0, Math.min(HOME_PAGES - 1, Math.round(pageSpring.value / W)));
+    const id = page * 6 + row * 2 + col;
+    return id < tiles.length ? id : -1;
   }
   function tap(x:number,y:number) {
     if (closing || hiding || blocked || !tapReady) return;
     if (screen()==="home") {
-      if (y>=270) { pageSpring.set(x<120?0:W,0); triggerRipple(x,y); return; }
+      if (y>=270) {
+        const idx = Math.max(0, Math.min(HOME_PAGES - 1, Math.floor((x * HOME_PAGES) / W)));
+        pageSpring.set(idx * W, 0);
+        triggerRipple(x,y);
+        return;
+      }
       const id = tileAt(x,y);
       if (id>=0) open(tiles[id].key);
     } else if (screen()==="preview") {
@@ -184,7 +200,7 @@ export default function Launcher() {
         if (y<104) { triggerRipple(x,y); open("network"); }
         else if (y>=110 && y<196) {
           if (x<117) { triggerRipple(x,y); toggleLanguage(); }
-          else if (x>=123) { triggerRipple(x,y); open("tools"); }
+          else if (x>=123) { triggerRipple(x,y); open("channel"); }
         } else if (y>=202 && y<258) { triggerRipple(x,y); open("device"); }
       } else {
         if ((y-TOP)%47>=43) return;
@@ -268,7 +284,7 @@ export default function Launcher() {
       } else if (leftEdgeBack || Math.abs(c.dx)>Math.abs(c.dy)*1.15) {
         if (screen()==="home") {
           axis="page";
-          startPage=pageSpring.value>=W/2?W:0;
+          startPage=Math.max(0,Math.min(HOME_PAGES-1,Math.round(pageSpring.value/W)))*W;
           pageDragRaw=pageSpring.value;
           pageSpring.snap(pageSpring.value);
         } else if (c.dx>0) {
@@ -296,7 +312,9 @@ export default function Launcher() {
     onPanMove(c) {
       if (axis==="page") {
         pageDragRaw-=c.fdx;
-        const displayed=pageDragRaw<0?-rubberBand(-pageDragRaw,W,28):pageDragRaw>W?W+rubberBand(pageDragRaw-W,W,28):pageDragRaw;
+        const displayed=pageDragRaw<0?-rubberBand(-pageDragRaw,W,28)
+          :pageDragRaw>MAX_PAGE_X?MAX_PAGE_X+rubberBand(pageDragRaw-MAX_PAGE_X,W,28)
+          :pageDragRaw;
         pageSpring.snap(displayed);
       }
       if (axis==="back" || axis==="nested") slideSpring.snap(Math.min(W,Math.max(0,slideDragStart+c.dx)));
@@ -320,7 +338,7 @@ export default function Launcher() {
     },
     onPanEnd(c) {
       if (axis==="page") {
-        const target=pageTarget(startPage,c.dx,c.vx,shortSwipe());
+        const target=pageTarget(startPage,c.dx,c.vx,shortSwipe(),MAX_PAGE_X);
         pageSpring.set(target,Math.max(-1800,Math.min(1800,-c.vx)));
       }
       if (axis==="list") list.endDrag(-c.vy);
@@ -361,7 +379,7 @@ export default function Launcher() {
     const now=board.second;
     const dt=prevSecond>0?Math.min(0.05,Math.max(0.004,now-prevSecond)):1/60;
     prevSecond=now;
-    if (prime>=4 && !bootStarted) {
+    if (prime>=HOME_PAGES+2 && !bootStarted) {
       bootStarted=true;
       bootSpring.snap(0);
       bootSpring.set(255,0);
@@ -477,12 +495,12 @@ export default function Launcher() {
       board.slot=isMenu()?board.route+2:active?4:3;
       setScene(active?"idle":screen());
       prime=0;
-    } else if (prime<2) {
+    } else if (prime<HOME_PAGES) {
       board.slot=prime;
       setScene("home");
       setRenderX(prime++*W);
-    } else if (prime<4) {
-      board.slot=prime++===2?5:6;
+    } else if (prime<HOME_PAGES+2) {
+      board.slot=prime++===HOME_PAGES?5:6;
       setScene(board.slot===5?"quick":"settings");
     } else if (isMenu() && board.pull===H && !axis && !hiding && curMenuKey!==menuKey) {
       menuKey=curMenuKey;
@@ -515,13 +533,13 @@ export default function Launcher() {
         </View>
       </View>
       <Show when={scene()==="home"}>
-        <View class="absolute left-0 top-[40] w-[480] h-[230]" style={{translateX:-Math.round(renderX())}}>
+        <View class="absolute left-0 top-[40] h-[230]" style={{width:HOME_PAGES*W,translateX:-Math.round(renderX())}}>
           <For each={tiles}>{(tile,i)=>
             <View class="absolute w-[109] h-[73] flex-col items-center justify-center gap-1"
               style={{insetL:8+i()%2*115+Math.floor(i()/6)*W,insetT:Math.floor(i()%6/2)*78,
                 radius:i()%6>=4?20:14,bgColor:tile.bg}}>
               <Image class="w-[32] h-[32]" src={tile.file}/>
-              <Text class="text-base" style={{textColor:tile.key==="capture"?gray:white}}>{t(tile.key)}</Text>
+              <Text class="text-base" style={{textColor:tile.key==="gps"?gray:white}}>{t(tile.key)}</Text>
             </View>
           }</For>
         </View>
@@ -545,9 +563,9 @@ export default function Launcher() {
               <Image class="w-[30] h-[30]" src="language.png"/>
               <Text class="text-base text-white">{t("switchLanguage")}</Text>
             </View>
-            <View class="absolute left-[123] top-[110] w-[109] h-[86] rounded-[16px] flex-col items-center justify-center gap-1" style={{bgColor:"#10151c"}}>
-              <Image class="w-[30] h-[30]" src="tools.png"/>
-              <Text class="text-base text-white">{t("tools")}</Text>
+            <View class="absolute left-[123] top-[110] w-[109] h-[86] rounded-[16px] flex-col items-center justify-center gap-1" style={{bgColor:"#001419"}}>
+              <Image class="w-[30] h-[30]" src="channel.png"/>
+              <Text class="text-base text-white">{t("channel")}</Text>
             </View>
             <View class="absolute left-[8] top-[202] w-[224] h-[56] rounded-[16px] flex-col justify-center px-3 gap-1" style={{bgColor:"#001810"}}>
               <View class="w-full justify-between items-center">

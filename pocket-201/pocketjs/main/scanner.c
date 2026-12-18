@@ -1,6 +1,7 @@
 #include "ble.h"
 #include "capture.h"
 #include "csi.h"
+#include "detect.h"
 #include "scanner.h"
 #include "network.h"
 #include "storage.h"
@@ -255,6 +256,12 @@ static int find_selected_ap_locked(const uint8_t bssid[6])
     return -1;
 }
 
+static bool target_is_any_locked(void)
+{
+    static const uint8_t zero[6] = {0};
+    return memcmp(target_bssid, zero, 6) == 0;
+}
+
 static bool matches_target_locked(const uint8_t mac[6])
 {
     if (memcmp(mac, target_bssid, 6) == 0) return true;
@@ -376,7 +383,13 @@ static void scanner_rx_cb(void *buf, wifi_promiscuous_pkt_type_t type)
             }
         }
     } else if (cur_mode == SCAN_AP_STATIONS) {
-        if ((type == WIFI_PKT_MGMT || type == WIFI_PKT_DATA) && len >= 24) {
+        if (target_is_any_locked()) {
+            if (type == WIFI_PKT_DATA && len >= 24) {
+                uint8_t ds = p[1] & 0x03;
+                if (ds == 0x01) record_station_locked(p + 4, p + 10, rssi);
+                else if (ds == 0x02) record_station_locked(p + 10, p + 4, rssi);
+            }
+        } else if ((type == WIFI_PKT_MGMT || type == WIFI_PKT_DATA) && len >= 24) {
             const uint8_t *a1 = p + 4, *a2 = p + 10, *a3 = p + 16;
             if (memcmp(a1, target_bssid, 6) == 0 || memcmp(a2, target_bssid, 6) == 0 ||
                 memcmp(a3, target_bssid, 6) == 0) {
@@ -398,12 +411,12 @@ static void scanner_rx_cb(void *buf, wifi_promiscuous_pkt_type_t type)
             else if (memcmp(a2, target_bssid, 6) == 0) record_station_locked(target_bssid, a1, rssi);
         }
     } else if (cur_mode == SCAN_AP_PACKETS) {
-        bool hit = false;
-        if ((type == WIFI_PKT_MGMT || type == WIFI_PKT_DATA) && len >= 24) {
+        bool hit = target_is_any_locked();
+        if (!hit && (type == WIFI_PKT_MGMT || type == WIFI_PKT_DATA) && len >= 24) {
             hit = memcmp(p + 4, target_bssid, 6) == 0 ||
                   memcmp(p + 10, target_bssid, 6) == 0 ||
                   memcmp(p + 16, target_bssid, 6) == 0;
-        } else if (type == WIFI_PKT_CTRL && len >= 10) {
+        } else if (!hit && type == WIFI_PKT_CTRL && len >= 10) {
             hit = matches_target_locked(p + 4) || (len >= 16 && matches_target_locked(p + 10));
         }
         if (hit) {
@@ -417,13 +430,15 @@ static void scanner_rx_cb(void *buf, wifi_promiscuous_pkt_type_t type)
         else if (type == WIFI_PKT_CTRL) ctrl_pkts++;
         else if (type == WIFI_PKT_DATA) data_pkts++;
         bool hit = false;
-        if ((type == WIFI_PKT_MGMT || type == WIFI_PKT_DATA) && len >= 24) {
-            hit = memcmp(p + 4, target_bssid, 6) == 0 ||
-                  memcmp(p + 10, target_bssid, 6) == 0 ||
-                  memcmp(p + 16, target_bssid, 6) == 0;
-        } else if (type == WIFI_PKT_CTRL && len >= 10) {
-            hit = memcmp(p + 4, target_bssid, 6) == 0 ||
-                  (len >= 16 && memcmp(p + 10, target_bssid, 6) == 0);
+        if (!target_is_any_locked()) {
+            if ((type == WIFI_PKT_MGMT || type == WIFI_PKT_DATA) && len >= 24) {
+                hit = memcmp(p + 4, target_bssid, 6) == 0 ||
+                      memcmp(p + 10, target_bssid, 6) == 0 ||
+                      memcmp(p + 16, target_bssid, 6) == 0;
+            } else if (type == WIFI_PKT_CTRL && len >= 10) {
+                hit = memcmp(p + 4, target_bssid, 6) == 0 ||
+                      (len >= 16 && memcmp(p + 10, target_bssid, 6) == 0);
+            }
         }
         if (hit) target_pkts++;
     } else if (cur_mode == SCAN_AP_PROBES) {
@@ -707,6 +722,8 @@ static void publish_snapshot(JSContext *js, JSValue board, int64_t now, uint8_t 
     JS_SetPropertyStr(js, snap, "duration", JS_NewUint32(js, run_duration_s));
     JS_SetPropertyStr(js, snap, "channel", JS_NewInt32(js, current_channel));
     JS_SetPropertyStr(js, snap, "apCount", JS_NewInt32(js, ap_count));
+    JS_SetPropertyStr(js, snap, "staCount", JS_NewInt32(js, sta_count));
+    JS_SetPropertyStr(js, snap, "probeCount", JS_NewInt32(js, probe_count));
     JS_SetPropertyStr(js, snap, "pps", JS_NewUint32(js, pps));
     JS_SetPropertyStr(js, snap, "peakPps", JS_NewUint32(js, peak_pps));
     JS_SetPropertyStr(js, snap, "totalPkts", JS_NewUint32(js, total_pkts));
@@ -723,10 +740,12 @@ static void publish_snapshot(JSContext *js, JSValue board, int64_t now, uint8_t 
 
         uint8_t n_sta = (pub_mask & PUB_STATIONS) ? sta_count : 0;
         uint32_t cur_sta_seq = sta_seq;
+        if (active && n_sta > 16) n_sta = 16;
         if (n_sta) memcpy(snap_buf->stations, stations, n_sta * sizeof(scan_sta_t));
 
         uint8_t n_probes = (pub_mask & PUB_PROBES) ? probe_count : 0;
         uint32_t cur_probe_seq = probe_seq;
+        if (active && n_probes > 16) n_probes = 16;
         if (n_probes) memcpy(snap_buf->probes, probes, n_probes * sizeof(scan_probe_t));
         portEXIT_CRITICAL(&scan_mux);
 
@@ -908,6 +927,7 @@ static bool start_scan_cmd(JSContext *js, JSValue board, int32_t cmd, uint16_t d
     csi_stop();
     ble_stop();
     capture_stop();
+    detect_stop();
     if (active) finish_active_scan();
 
     uint8_t next_bssid[6] = {0};
@@ -925,9 +945,13 @@ static bool start_scan_cmd(JSContext *js, JSValue board, int32_t cmd, uint16_t d
         portEXIT_CRITICAL(&scan_mux);
         if (!has_marked) return false;
     } else if (cmd != SCAN_FULL && cmd != SCAN_DUAL) {
+        const bool allow_any = (cmd == SCAN_AP_STATIONS || cmd == SCAN_AP_PACKETS ||
+                                cmd == SCAN_AP_RAW || cmd == SCAN_AP_PROBES);
         JSValue tv = JS_GetPropertyStr(js, board, "scanTarget");
         const char *str = JS_ToCString(js, tv);
-        bool ok = parse_mac(str, next_bssid);
+        bool ok = false;
+        if (str && str[0] != '\0') ok = parse_mac(str, next_bssid);
+        else if (allow_any) ok = true;
         JS_FreeCString(js, str);
         JS_FreeValue(js, tv);
         if (!ok) return false;
@@ -935,7 +959,7 @@ static bool start_scan_cmd(JSContext *js, JSValue board, int32_t cmd, uint16_t d
         JSValue cv = JS_GetPropertyStr(js, board, "scanChannel");
         if (JS_IsNumber(cv)) JS_ToInt32(js, &next_ch, cv);
         JS_FreeValue(js, cv);
-        if (next_ch < 1 || next_ch > 177) next_ch = 1;
+        if (next_ch < 1 || next_ch > 177) next_ch = fixed_ch ? fixed_ch : 1;
     }
 
     if (!network_acquire_radio()) return false;
@@ -1000,9 +1024,11 @@ static bool start_scan_cmd(JSContext *js, JSValue board, int32_t cmd, uint16_t d
         }
     } else {
         enter_promisc_mode((uint8_t)cmd);
-        if (cmd == SCAN_AP_PROBES) {
+        static const uint8_t zero_mac[6] = {0};
+        const bool wildcard_sta = (cmd == SCAN_AP_STATIONS) && memcmp(next_bssid, zero_mac, 6) == 0;
+        if (cmd == SCAN_AP_PROBES || wildcard_sta) {
             if (!chan_hop) {
-                set_channel_safe(fixed_ch);
+                set_channel_safe(fixed_ch ? fixed_ch : target_channel);
             } else {
                 build_hop_list(target_channel, true);
                 hop_next_channel();
@@ -1077,7 +1103,10 @@ void scanner_update(JSContext *js, JSValue board, uint16_t duration_s, bool chan
             if (!ui_busy && (mode == SCAN_DUAL || (mode == SCAN_FULL && chan_hop)) && now - last_hop_us >= 180000) {
                 last_hop_us = now;
                 hop_next_channel();
-            } else if (!ui_busy && ((mode == SCAN_AP_PROBES && chan_hop) || (mode == SCAN_MARKED && chan_hop && hop_len > 1)) &&
+            } else if (!ui_busy &&
+                       ((mode == SCAN_AP_PROBES && chan_hop) ||
+                        (mode == SCAN_AP_STATIONS && chan_hop && target_is_any_locked()) ||
+                        (mode == SCAN_MARKED && chan_hop && hop_len > 1)) &&
                        now - last_hop_us >= 250000) {
                 last_hop_us = now;
                 hop_next_channel();
@@ -1097,7 +1126,7 @@ void scanner_update(JSContext *js, JSValue board, uint16_t duration_s, bool chan
             finish_active_scan();
             dirty = true;
             pub_mask = PUB_ALL;
-        } else if (!ui_busy && now - last_publish_us >= 500000) {
+        } else if (!ui_busy && now - last_publish_us >= 1000000) {
             last_publish_us = now;
             if ((mode == SCAN_AP_PACKETS || mode == SCAN_AP_RAW || mode == SCAN_MARKED) && now - start_us < 1000000) {
                 portENTER_CRITICAL(&scan_mux);

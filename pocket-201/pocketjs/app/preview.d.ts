@@ -28,5 +28,7 @@ export function preview(clock:{
   scanDuration:number,chanHop:number,fixedChannel?:number,scanCmd:number,scanTarget:string,scanChannel:number,scan:any,
   csiCmd?:number,csiTarget?:string,csiSsid?:string,csiChannel?:number,csi?:any,
   bleCmd?:number,bleTarget?:string,bleDuration?:number,bleActive?:number,ble?:any,
-  capCmd?:number,capMode?:number,capDuration?:number,capChannel?:number,capTarget?:string,capture?:any
+  capCmd?:number,capMode?:number,capDuration?:number,capChannel?:number,capTarget?:string,capture?:any,
+  lanCmd?:number,lanTarget?:string,lan?:any,
+  detectCmd?:number,detect?:any
 },changeLanguage:()=>void):Preview;

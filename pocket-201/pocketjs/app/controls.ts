@@ -13,10 +13,14 @@ export function estimate(mv:number, previous:number) {
   return Math.abs(value-previous)<0.8 ? previous : Math.round(value);
 }
 
-export function pageTarget(start:number, dx:number, velocity:number, short:boolean) {
-  const directed = start ? dx : -dx;
-  const speed = start ? velocity : -velocity;
-  return directed>=(short?72:120) || (directed>=26 && speed>=430) ? 240-start : start;
+export function pageTarget(start:number, dx:number, velocity:number, short:boolean, maxPageX=240) {
+  const dir = dx < 0 ? 1 : dx > 0 ? -1 : 0;
+  if (!dir) return start;
+  const next = Math.max(0, Math.min(maxPageX, start + dir * 240));
+  if (next === start) return start;
+  const commit = Math.abs(dx) >= (short ? 72 : 120) ||
+    (Math.abs(dx) >= 26 && Math.abs(velocity) >= 430 && Math.sign(velocity) === Math.sign(dx));
+  return commit ? next : start;
 }
 
 export function panelHandle(panel:string, y:number, tap=false) {

@@ -435,3 +435,19 @@ bool network_get_active_ap(uint8_t bssid[6], char ssid[33], uint8_t *channel, ui
     }
     return true;
 }
+
+bool network_get_lan_info(uint32_t *ip_be, uint32_t *gw_be, uint32_t *mask_be, int *if_index)
+{
+    if (state != ONLINE || !station) return false;
+    esp_netif_ip_info_t ip = {0};
+    if (esp_netif_get_ip_info(station, &ip) != ESP_OK || !ip.ip.addr || !ip.netmask.addr) {
+        return false;
+    }
+    int idx = esp_netif_get_netif_impl_index(station);
+    if (idx <= 0) return false;
+    if (ip_be) *ip_be = ip.ip.addr;
+    if (gw_be) *gw_be = ip.gw.addr;
+    if (mask_be) *mask_be = ip.netmask.addr;
+    if (if_index) *if_index = idx;
+    return true;
+}

@@ -1,6 +1,7 @@
 #include "capture.h"
 #include "ble.h"
 #include "csi.h"
+#include "detect.h"
 #include "network.h"
 #include "pcap_buf.h"
 #include "scanner.h"
@@ -258,6 +259,7 @@ static bool begin_capture(uint8_t mode, uint8_t ch, uint16_t dur_s, const char *
     scanner_stop();
     csi_stop();
     ble_stop();
+    detect_stop();
 
     last_err[0] = 0;
     exported = false;

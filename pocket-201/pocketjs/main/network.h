@@ -10,3 +10,4 @@ bool network_acquire_radio(void);
 void network_release_radio(void);
 bool network_is_online(void);
 bool network_get_active_ap(uint8_t bssid[6], char ssid[33], uint8_t *channel, uint32_t *gateway_ip, int *if_index);
+bool network_get_lan_info(uint32_t *ip_be, uint32_t *gw_be, uint32_t *mask_be, int *if_index);

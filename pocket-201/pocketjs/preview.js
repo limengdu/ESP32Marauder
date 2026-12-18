@@ -5,7 +5,7 @@ const states=["netOff","joining","online","failed","unavailable"];
 const durations=[10,15,30,60,120,300];
 const ch24=[1,2,3,4,5,6,7,8,9,10,11,12,13];
 const ch5=[36,40,44,48,52,56,60,64,100,104,108,112,116,132,136,140,144,149,153,157,161,165];
-const subTools=["apStations","apPackets","apRaw","apProbes","markedMonitor"];
+const subTools=["apStations","apPackets","apRaw","apProbes","markedMonitor","clients","channel"];
 const toolModes={apStations:4,apPackets:5,apRaw:6,apProbes:7,markedMonitor:9};
 const escape=value=>String(value).replaceAll("&","&amp;").replaceAll("<","&lt;").replaceAll(">","&gt;");
 const pad=n=>String(n).padStart(2,"0");
@@ -52,7 +52,11 @@ export function preview(board,changeLanguage) {
   let bleSnap=null, bleVersion=-1, bleDevs=[], bleFilter="", bleSort="strongest", bleSearch="", bleActiveAddr="";
   let bleCap=Infinity, blePending=0, bleTrackChart=[], lastBleElapsed=-1;
   let capSnap=null, capVersion=-1, capPending=false, capMode=0, capDuration=30, capTargetBssid="", capPkts=[], capActivePkt=null, capModePicked=false;
-  let pktChart=[], lastPktElapsed=-1, hasScanned=false, wifiCap=Infinity, dualCap=Infinity, pendingMode=0, resetTop=false, savedLinksRef=null;
+  let lanSnap=null, lanVersion=-1, lanPendingMode="", lanHosts=[], lanActiveIp="";
+  let detectSnap=null, detectVersion=-1, detectPending=false, detectEvents=[];
+  let sigTab="wifi", sigMode="current", sigTargetId="", sigChart=[], sigTracking=false, sigLastElapsed=-1, sigCap=Infinity;
+  let clientsTab="sta", clientsTargetBssid="", channelTab="lock";
+  let pktChart=[], lastPktElapsed=-1, hasScanned=false, wifiCap=Infinity, dualCap=Infinity, clientsCap=Infinity, chCap=Infinity, detectCap=Infinity, lanCap=Infinity, pendingMode=0, resetTop=false, savedLinksRef=null;
 
   function event(label) {
     events.unshift({at:time(board.second),label});
@@ -80,7 +84,7 @@ export function preview(board,changeLanguage) {
         chart.push({value:current.rssi??null});
         if(chart.length>60) chart.shift();
       }
-      if(["myWifi","detail","lan","signal","linkOptions","motionTargets"].includes(route) ||
+      if(["myWifi","detail","lan","lanHostDetail","signal","linkOptions","motionTargets"].includes(route) ||
          (linkChanged && route==="motion" && !csiSnap?.active && !csiPending) ||
          (linkChanged && route==="capture" && !capSnap?.active && !capPending) ||
          ((route==="map" || route==="plot") && mapMode==="survey" && mapListen && listeningCurrentLink())) dirty=true;
@@ -103,6 +107,7 @@ export function preview(board,changeLanguage) {
     const nextVersion=nextScan?.version??-1;
     if(nextVersion!==scanVersion || nextScan!==scanSnap) {
       const wasActive=scanSnap?.active && (scanSnap?.mode===1 || scanSnap?.mode===10);
+      const wasClientActive=scanSnap?.active && (scanSnap?.mode===4 || scanSnap?.mode===7);
       const wasMapListen=scanSnap?.active && scanSnap?.mode===11;
       scanSnap=nextScan;
       scanVersion=nextVersion;
@@ -111,6 +116,7 @@ export function preview(board,changeLanguage) {
       if(Array.isArray(scanSnap?.stations)) scannedStations=scanSnap.stations;
       if(Array.isArray(scanSnap?.probes)) scannedProbes=scanSnap.probes;
       if(wasActive && !scanSnap?.active) hasScanned=true;
+      if(wasClientActive && !scanSnap?.active) clientsCap=6;
       if(wasMapListen && !scanSnap?.active) mapListen=false;
       if(!wasActive && scanSnap?.active && (scanSnap.mode===1 || scanSnap.mode===10)) event("scan");
       if((scanSnap?.mode===5 || scanSnap?.mode===9) && scanSnap.active) {
@@ -121,7 +127,22 @@ export function preview(board,changeLanguage) {
           if(pktChart.length>60) pktChart.shift();
         }
       }
-      dirty=true;
+      if(route==="signal" && sigMode==="ap" && sigTracking && scanSnap?.mode===11 && scanSnap.active) {
+        const el=scanSnap.elapsed??0;
+        if(el!==sigLastElapsed) {
+          sigLastElapsed=el;
+          if(scanSnap.targetRssi!=null) {
+            sigChart.push({value:scanSnap.targetRssi});
+            if(sigChart.length>60) sigChart.shift();
+          }
+        }
+      }
+      if(route==="signal" && sigMode==="ap" && sigTracking && scanSnap?.mode!==11 && !pendingMode) {
+        sigTracking=false;
+      }
+      if(["wifi","dual","wifiOptions","channelControl","channel","clients","clientsTargets","apDetail",
+          "apStations","apPackets","apRaw","apProbes","markedMonitor","map","plot","mapSetup",
+          "mapTargets","motionTargets","captureTargets","signal","signalTargets"].includes(route)) dirty=true;
     }
     const nextCsi=board.csi||null;
     const nextCsiVersion=nextCsi?.version??-1;
@@ -147,9 +168,16 @@ export function preview(board,changeLanguage) {
             bleTrackChart.push({value:bleSnap.targetRssi});
             if(bleTrackChart.length>60) bleTrackChart.shift();
           }
+          if(route==="signal" && sigMode==="ble" && sigTracking && bleSnap.targetRssi!=null) {
+            sigChart.push({value:bleSnap.targetRssi});
+            if(sigChart.length>60) sigChart.shift();
+          }
         }
       }
-      if(["ble","bleDetail","bleTrack","bleOptions"].includes(route)) dirty=true;
+      if(route==="signal" && sigMode==="ble" && sigTracking && bleSnap?.mode!==4 && !blePending) {
+        sigTracking=false;
+      }
+      if(["ble","bleDetail","bleTrack","bleOptions","detect","signal","signalTargets"].includes(route)) dirty=true;
     }
     const nextCap=board.capture||null;
     const nextCapVersion=nextCap?.version??-1;
@@ -159,13 +187,33 @@ export function preview(board,changeLanguage) {
       capPending=false;
       if(Array.isArray(capSnap?.packetsList)) { capPkts=capSnap.packetsList; capModePicked=false; }
       else if(capSnap?.active) { capPkts=[]; capActivePkt=null; capModePicked=false; }
-      if(["capture","captureOptions","captureTargets","captureBrowse"].includes(route)) dirty=true;
+      if(["capture","captureOptions","captureTargets","captureBrowse","detect"].includes(route)) dirty=true;
+    }
+    const nextLan=board.lan||null;
+    const nextLanVersion=nextLan?.version??-1;
+    if(nextLanVersion!==lanVersion || nextLan!==lanSnap) {
+      const wasScanning=Boolean(lanSnap?.scanning);
+      lanSnap=nextLan;
+      lanVersion=nextLanVersion;
+      lanPendingMode="";
+      if(Array.isArray(lanSnap?.hosts)) lanHosts=lanSnap.hosts;
+      if(wasScanning && !lanSnap?.scanning) lanCap=6;
+      if(route==="lan" || route==="lanHostDetail") dirty=true;
+    }
+    const nextDet=board.detect||null;
+    const nextDetVersion=nextDet?.version??-1;
+    if(nextDetVersion!==detectVersion || nextDet!==detectSnap) {
+      detectSnap=nextDet;
+      detectVersion=nextDetVersion;
+      detectPending=false;
+      if(Array.isArray(detectSnap?.events)) detectEvents=detectSnap.events;
+      if(route==="detect") dirty=true;
     }
     if((board.scanDuration||15)!==scanDur || (board.chanHop??1)!==scanHop || (board.fixedChannel||1)!==fixedCh) {
       scanDur=board.scanDuration||15;
       scanHop=board.chanHop??1;
       fixedCh=board.fixedChannel||1;
-      if(route==="wifi" || route==="dual" || route==="wifiOptions" || route==="channelControl") dirty=true;
+      if(route==="wifi" || route==="dual" || route==="wifiOptions" || route==="channelControl" || route==="channel" || route==="clients") dirty=true;
     }
     if(stats!==board.stats) {
       const next=board.stats;
@@ -381,6 +429,79 @@ export function preview(board,changeLanguage) {
       board.capCmd=2;
     }
   }
+  function stopLan() {
+    if(lanSnap?.scanning || lanSnap?.pingActive || lanPendingMode!=="") {
+      lanPendingMode="";
+      board.lanCmd=2;
+    }
+  }
+  function stopDetect() {
+    if(detectSnap?.active || detectPending) {
+      detectPending=false;
+      board.detectCmd=2;
+    }
+  }
+  function resolveSigTarget() {
+    if(sigMode==="ap") {
+      const ap=scannedAps.find(a=>a.bssid===sigTargetId);
+      if(ap) return {mode:"ap",id:ap.bssid,name:ap.ssid||t("hiddenSsid"),meta:ap.band+" · CH "+ap.channel,ap};
+    }
+    if(sigMode==="ble") {
+      const dev=bleDevs.find(d=>d.addr===sigTargetId);
+      if(dev) return {mode:"ble",id:dev.addr,name:dev.name||(dev.vendor?dev.vendor+" · "+dev.addr.slice(-5):dev.addr.slice(-8)),meta:"BLE",dev};
+    }
+    if(sigMode==="current" && current) {
+      return {mode:"current",id:"current",name:current.name,meta:current.band+" · CH "+current.channel};
+    }
+    if(current) {
+      sigMode="current";
+      sigTargetId="";
+      return {mode:"current",id:"current",name:current.name,meta:current.band+" · CH "+current.channel};
+    }
+    if(scannedAps.length) {
+      const best=scannedAps.slice().sort((a,b)=>b.rssi-a.rssi)[0];
+      sigMode="ap";
+      sigTargetId=best.bssid;
+      return {mode:"ap",id:best.bssid,name:best.ssid||t("hiddenSsid"),meta:best.band+" · CH "+best.channel,ap:best};
+    }
+    if(bleDevs.length) {
+      const best=bleDevs.slice().sort((a,b)=>b.rssi-a.rssi)[0];
+      sigMode="ble";
+      sigTargetId=best.addr;
+      return {mode:"ble",id:best.addr,name:best.name||(best.vendor?best.vendor+" · "+best.addr.slice(-5):best.addr.slice(-8)),meta:"BLE",dev:best};
+    }
+    return null;
+  }
+  function stopSigTrack() {
+    if(sigTracking) {
+      if(sigMode==="ap" && ((scanSnap?.active && scanSnap.mode===11) || pendingMode===11)) {
+        pendingMode=0;
+        board.scanCmd=2;
+      } else if(sigMode==="ble" && (isBleScanning(4) || blePending===4)) {
+        stopBle();
+      }
+      sigTracking=false;
+    }
+  }
+  function startSigTrack() {
+    const tgt=resolveSigTarget();
+    if(!tgt || tgt.mode==="current") return;
+    stopSigTrack();
+    sigChart=[];
+    sigLastElapsed=-1;
+    sigTracking=true;
+    if(tgt.mode==="ap") {
+      pendingMode=11;
+      board.scanTarget=tgt.ap.bssid;
+      board.scanChannel=tgt.ap.channel||1;
+      board.scanCmd=11;
+    } else if(tgt.mode==="ble") {
+      blePending=4;
+      lastBleElapsed=-1;
+      board.bleTarget=tgt.dev.addr;
+      board.bleCmd=4;
+    }
+  }
   function capUiData() {
     const active=Boolean(capSnap?.active || capPending);
     const tgt=resolveCapTarget();
@@ -480,6 +601,30 @@ export function preview(board,changeLanguage) {
       .filter(item=>(!markedOnly || item.selected) && (!band||item.band===band) && ((item.ssid||t("hiddenSsid"))+" "+item.bssid).toLowerCase().includes(q))
       .sort((a,b)=>(b.selected?1:0)-(a.selected?1:0) || (scanSort==="strongest"?b.rssi-a.rssi:a.rssi-b.rssi));
     return visibleRows;
+  }
+  function clientRows() {
+    if(clientsTab==="sta") {
+      const pickedAp=clientsTargetBssid?scannedAps.find(a=>a.bssid===clientsTargetBssid):null;
+      if(clientsTargetBssid && !pickedAp) clientsTargetBssid="";
+      const stas=clientsTargetBssid?scannedStations.filter(s=>s.ap===clientsTargetBssid):scannedStations;
+      const sorted=stas.slice().sort((a,b)=>b.rssi-a.rssi);
+      const rows=sorted.map(s=>{
+        const ap=scannedAps.find(a=>a.bssid===s.ap);
+        const apLbl=pickedAp?(pickedAp.ssid||t("hiddenSsid")):(ap?(ap.ssid||ap.bssid.slice(-5)):s.ap.slice(-5));
+        return { main:s.mac, sub:apLbl+" · "+(s.frames??0)+" pkts", rssi:s.rssi };
+      });
+      return {
+        pickedAp,
+        scopeLabel:pickedAp?(pickedAp.ssid||t("hiddenSsid"))+" · CH "+pickedAp.channel:t("clientsAll"),
+        rows,
+      };
+    }
+    const sorted=scannedProbes.slice().sort((a,b)=>b.rssi-a.rssi);
+    return {
+      pickedAp:null,
+      scopeLabel:t("clientsAll"),
+      rows:sorted.map(p=>({ main:p.ssid||t("hiddenSsid"), sub:p.mac+" · ×"+(p.count??1), rssi:p.rssi })),
+    };
   }
   function dualGroups() {
     const groups=new Map();
@@ -663,6 +808,109 @@ export function preview(board,changeLanguage) {
       return apToolPage(7,"apProbes","startProbes","startProbes",
         list?panel(list):block("empty",t(isScanning(7)?"observing":"noProbes")),"probesNote");
     }
+    if(route==="clients") {
+      const tabs=["sta","probe"].map(k=>'<button data-do="clientsTab:'+k+'" aria-pressed="'+(clientsTab===k)+'">'+t(k==="sta"?"clientsTabSta":"clientsTabProbe")+"</button>").join("");
+      if(clientsTab==="sta") {
+        const pickedAp=clientsTargetBssid?scannedAps.find(a=>a.bssid===clientsTargetBssid):null;
+        if(clientsTargetBssid && !pickedAp) clientsTargetBssid="";
+        const scopeLabel=pickedAp?(pickedAp.ssid||t("hiddenSsid"))+" · CH "+pickedAp.channel:t("clientsAll");
+        const stas=clientsTargetBssid?scannedStations.filter(s=>s.ap===clientsTargetBssid):scannedStations;
+        const rows=stas.slice(0,40).map(s=>{
+          const ap=scannedAps.find(a=>a.bssid===s.ap);
+          const lbl=pickedAp?s.mac:s.mac+" · "+(ap?(ap.ssid||ap.bssid.slice(-5)):s.ap.slice(-5));
+          return read(escape(lbl),s.rssi+" dBm · "+s.frames);
+        }).join("");
+        const running=isScanning(4);
+        const dur=(scanSnap?.active?scanSnap.duration:0)||board.scanDuration||15;
+        const el=(running && scanSnap?.active && scanSnap.mode===4)?(scanSnap.elapsed||0):0;
+        const left=Math.max(0,dur-el);
+        const ch=(running && scanSnap?.active && scanSnap.channel)?scanSnap.channel:(pickedAp?.channel||board.fixedChannel||1);
+        const head=running?panel(read(t("observing"),"CH "+ch+" · "+left+t("secUnit"),"aqua")+block("track","")):"";
+        const action=running?button("stopScan",t("stopObserve"),"danger"):button("startClientsSta",t("scanStations"),"primary");
+        return frame(title,
+          block("tabs",tabs)+
+          optRow("wifi",t("capScope"),scopeLabel,"go:clientsTargets")+
+          head+
+          (rows?panel(rows):block("empty",t(running?"observing":"noStations")))+
+          note(t("clientsAllNote")),
+          action);
+      }
+      const running=isScanning(7);
+      const dur=(scanSnap?.active?scanSnap.duration:0)||board.scanDuration||15;
+      const el=(running && scanSnap?.active && scanSnap.mode===7)?(scanSnap.elapsed||0):0;
+      const left=Math.max(0,dur-el);
+      const ch=(running && scanSnap?.active && scanSnap.channel)?scanSnap.channel:(board.fixedChannel||1);
+      const head=running?panel(read(t("observing"),"CH "+ch+" · "+left+t("secUnit"),"aqua")+block("track","")):"";
+      const rows=scannedProbes.slice(0,40).map(p=>read(escape(p.ssid||t("hiddenSsid")),p.rssi+" dBm · ×"+p.count)).join("");
+      const action=running?button("stopScan",t("stopObserve"),"danger"):button("startClientsProbe",t("startProbes"),"primary");
+      return frame(title,
+        block("tabs",tabs)+
+        head+
+        (rows?panel(rows):block("empty",t(running?"observing":"noProbes")))+
+        note(t("probesNote")),
+        action);
+    }
+    if(route==="clientsTargets") {
+      const list=scannedAps.slice(0,24).sort((a,b)=>b.rssi-a.rssi);
+      visibleRows=list;
+      const allRow='<button class="row" data-do="pickClientsTarget:all">'+icon("clients")+"<span>"+t("clientsAll")+"<small>2.4G / 5G"+(!clientsTargetBssid?" ✓":"")+"</small></span>"+icon("next")+"</button>";
+      const rows=list.map((ap,i)=>{
+        const meta=ap.band+" · CH "+ap.channel+(ap.bssid===clientsTargetBssid?" ✓":"");
+        return '<button class="row" data-do="pickClientsTarget:'+i+'">'+bars(ap.rssi)+"<span>"+escape(ap.ssid||t("hiddenSsid"))+"<small>"+meta+"</small></span><b>"+ap.rssi+"</b>"+icon("next")+"</button>";
+      }).join("");
+      return frame(t("clientsTargets"),allRow+rows,button("go:wifi",t("csiScanNear"),"primary"));
+    }
+    if(route==="channel") {
+      const tabs=["lock","traffic"].map(k=>'<button data-do="channelTab:'+k+'" aria-pressed="'+(channelTab===k)+'">'+t(k==="lock"?"chTabLock":"chTabTraffic")+"</button>").join("");
+      const fixCh=board.fixedChannel||1;
+      const curCh=(scanSnap?.active && scanSnap.channel)?scanSnap.channel:fixCh;
+      if(channelTab==="lock") {
+        const bTabs=["2.4G","5G"].map(b=>'<button data-do="chBand:'+b+'" aria-pressed="'+(chBand===b)+'">'+b+"</button>").join("");
+        const list=(chBand==="5G"?ch5:ch24).map(ch=>optRow("dual","CH "+ch,ch===fixCh?"✓":"","setCh:"+ch)).join("");
+        return frame(title,
+          block("tabs",tabs)+
+          panel(read(t("currentChannel"),"CH "+curCh+" · "+(curCh>14?"5G":"2.4G"),"aqua")+
+            read(t("chanHop"),t(board.chanHop?"enabled":"disabled"),board.chanHop?"green":"orange"))+
+          block("tabs",bTabs)+list+note(t("channelNote")),
+          button("toggleHop",t(board.chanHop?"lockChannel":"enableHop"),"primary"));
+      }
+      const running=isScanning(6);
+      const wait=pendingMode===6;
+      const pps=wait?0:(scanSnap?.pps??0), total=wait?0:(scanSnap?.totalPkts??0);
+      const markedCount=scannedAps.filter(a=>a.selected).length;
+      const dur=(scanSnap?.active?scanSnap.duration:0)||board.scanDuration||15;
+      const el=(running && scanSnap?.active && scanSnap.mode===6)?(scanSnap.elapsed||0):0;
+      const left=Math.max(0,dur-el);
+      const head=running?panel(read(t("observing"),"CH "+curCh+" · "+left+t("secUnit"),"aqua")+block("track","")):"";
+      const action=running?button("stopScan",t("stopObserve"),"danger"):button("startChRaw",t("startRaw"),"primary");
+      return frame(title,
+        block("tabs",tabs)+
+        head+
+        block("pair",metric(t("pktRate"),pps+"/s","blue")+metric(t("totalPkts"),total,"green"))+
+        panel(read(t("channelLock"),"CH "+fixCh,"aqua")+
+          read(t("mgmtFrames"),wait?0:(scanSnap?.mgmtPkts??0))+
+          read(t("ctrlFrames"),wait?0:(scanSnap?.ctrlPkts??0))+
+          read(t("dataFrames"),wait?0:(scanSnap?.dataPkts??0)))+
+        (markedCount?optRow("lan",t("markedMonitor"),markedCount+" AP","go:markedMonitor"):"")+
+        note(t("rawNote")),
+        action);
+    }
+    if(route==="detect") {
+      const alertDevs=bleDevs.filter(d=>d.tag==="airtag" || d.tag==="flipper" || d.tag==="skimmer");
+      const wifiEv=(capSnap?.deauth||0)+(capSnap?.eapol||0);
+      visibleRows=alertDevs;
+      const rows=alertDevs.slice(0,20).map((d,i)=>{
+        const lbl=d.name||(d.vendor?d.vendor+" · "+d.addr.slice(-5):d.addr.slice(-8));
+        return '<button class="row" data-do="detectBle:'+i+'">'+bars(d.rssi)+"<span>"+escape(lbl)+"<small>"+bleTagLabel(d.tag)+"</small></span><b>"+d.rssi+"</b>"+icon("next")+"</button>";
+      }).join("");
+      return frame(title,
+        block("pair",metric(t("detectBleAlerts"),alertDevs.length,alertDevs.length?"orange":"green")+
+          metric(t("detectWifiEvents"),wifiEv,wifiEv?"pink":"blue"))+
+        (rows||block("empty",t("detectNone")))+
+        row("ble",t("detectPatrolBle"),"go:ble")+
+        row("capture",t("detectPatrolCap"),"goCapEvents")+
+        note(t("detectPhase2Note")));
+    }
     if(route==="myWifi") return myWifi();
     if(route==="linkOptions") return frame(title,
       panel(read(t("link"),stateLabel())+read(t("linkCount"),history.length))+
@@ -834,13 +1082,16 @@ export function preview(board,changeLanguage) {
     if(route==="motion" || route==="motionTargets") stopCsi();
     if(route==="capture" || route==="captureOptions" || route==="captureTargets") stopCapture();
     if(route==="ble" || route==="bleTrack") stopBle();
+    if(route==="lan" || route==="lanHostDetail") stopLan();
+    if(route==="detect") stopDetect();
+    if(route==="signal" || route==="signalTargets") stopSigTrack();
   }
   function go(id) {
     if(route) paths.push({route,top});
     route=id;
     top=0;
     resetTop=false;
-    if(id==="channelControl") chBand=(board.fixedChannel||1)>14?"5G":"2.4G";
+    if(id==="channelControl" || id==="channel") chBand=(board.fixedChannel||1)>14?"5G":"2.4G";
     if(id==="plot") mapCenter=null;
     dirty=true;
   }
@@ -849,8 +1100,10 @@ export function preview(board,changeLanguage) {
     if(editor) { editor=null; return "popNested"; }
     if(!paths.length) stopSubTool();
     else if((subTools.includes(route) && ((scanSnap?.active && scanSnap.mode>=4) || pendingMode>=4)) ||
-            (route==="bleTrack" && isBleScanning(4))) {
+            (route==="bleTrack" && isBleScanning(4)) ||
+            (route==="lanHostDetail" && (lanSnap?.pingActive || lanPendingMode==="ping"))) {
       if(route==="bleTrack") stopBle();
+      else if(route==="lanHostDetail") stopLan();
       else { pendingMode=0; board.scanCmd=2; }
     }
     resetTop=false;
@@ -858,6 +1111,8 @@ export function preview(board,changeLanguage) {
       ({route,top}=paths.pop());
       if(route==="wifi" && top===0 && scannedAps.length>6) wifiCap=6;
       if(route==="ble" && top===0 && bleDevs.length>6) bleCap=6;
+      if(route==="clients" && top===0 && clientRows().rows.length>6) clientsCap=6;
+      if(route==="lan" && top===0 && lanHosts.length>6) lanCap=6;
       return "popNested";
     }
     return "back";
@@ -908,7 +1163,7 @@ export function preview(board,changeLanguage) {
     if(action==="toggleSort") scanSort=scanSort==="strongest"?"weakest":"strongest";
     if(action==="toggleMarked") { markedOnly=!markedOnly; top=0; resetTop=true; }
     if(action==="toggleHop") board.chanHop=board.chanHop?0:1;
-    if(action.startsWith("chBand:")) { chBand=action.slice(7); top=0; resetTop=true; }
+    if(action.startsWith("chBand:")) { chBand=action.slice(7); chCap=6; top=0; resetTop=true; }
     if(action.startsWith("setCh:")) { board.fixedChannel=Number(action.slice(6)); board.chanHop=0; }
     if(action.startsWith("ap:")) {
       const picked=visibleRows[Number(action.slice(3))];
@@ -931,6 +1186,115 @@ export function preview(board,changeLanguage) {
     if(action==="startRaw") startApTool(6);
     if(action==="startProbes") startApTool(7);
     if(action==="startMarked") startApTool(9);
+    if(action.startsWith("clientsTab:")) {
+      const next=action.slice(11);
+      if(next!==clientsTab && (next==="sta" || next==="probe")) {
+        if(isScanning(4) || isScanning(7)) { pendingMode=0; board.scanCmd=2; }
+        clientsTab=next;
+        clientsCap=6;
+        top=0;
+        resetTop=true;
+      }
+    }
+    if(action.startsWith("pickClientsTarget:")) {
+      const key=action.slice(18);
+      if(isScanning(4)) { pendingMode=0; board.scanCmd=2; }
+      if(key==="all") { clientsTargetBssid=""; return "popNested"; }
+      const picked=visibleRows[Number(key)];
+      if(picked) { clientsTargetBssid=picked.bssid; return "popNested"; }
+    }
+    if(action==="startClientsSta") {
+      const pickedAp=clientsTargetBssid?scannedAps.find(a=>a.bssid===clientsTargetBssid):null;
+      pendingMode=4;
+      board.scanTarget=pickedAp?pickedAp.bssid:"";
+      board.scanChannel=pickedAp?(pickedAp.channel||board.fixedChannel||1):(board.fixedChannel||1);
+      board.scanCmd=4;
+    }
+    if(action==="startClientsProbe") {
+      pendingMode=7;
+      scannedProbes=[];
+      board.scanTarget="";
+      board.scanChannel=board.fixedChannel||1;
+      board.scanCmd=7;
+    }
+    if(action.startsWith("channelTab:")) {
+      const next=action.slice(11);
+      if(next!==channelTab && (next==="lock" || next==="traffic")) {
+        if(isScanning(6)) { pendingMode=0; board.scanCmd=2; }
+        channelTab=next;
+        if(next==="lock") chCap=6;
+        top=0;
+        resetTop=true;
+      }
+    }
+    if(action==="startChRaw") {
+      pendingMode=6;
+      board.scanTarget="";
+      board.scanChannel=board.fixedChannel||1;
+      board.scanCmd=6;
+    }
+    if(action.startsWith("detectBle:")) {
+      const picked=visibleRows[Number(action.slice(10))];
+      if(picked) { bleActiveAddr=picked.addr; go("bleDetail"); return "pushNested"; }
+    }
+    if(action==="goCapEvents") {
+      if(!capSnap?.active && !capPending) { capMode=3; capModePicked=true; }
+      go("capture");
+      return "pushNested";
+    }
+    if(action==="lanScan") {
+      lanPendingMode="scan";
+      lanCap=6;
+      board.lanCmd=1;
+    }
+    if(action==="lanStop") stopLan();
+    if(action.startsWith("lanHost:")) {
+      const picked=lanHosts[Number(action.slice(8))];
+      if(picked) {
+        lanActiveIp=picked.ip;
+        go("lanHostDetail");
+        return "pushNested";
+      }
+    }
+    if(action==="lanPingGw" && current?.gateway) {
+      lanActiveIp=current.gateway;
+      lanPendingMode="ping";
+      board.lanTarget=lanActiveIp;
+      board.lanCmd=4;
+      go("lanHostDetail");
+      return "pushNested";
+    }
+    if(action==="lanPingStart" && lanActiveIp) {
+      lanPendingMode="ping";
+      board.lanTarget=lanActiveIp;
+      board.lanCmd=4;
+    }
+    if(action==="detectStart") { detectPending=true; board.detectCmd=1; }
+    if(action==="detectStop") stopDetect();
+    if(action==="detectClear") { detectEvents=[]; board.detectCmd=3; }
+    if(action.startsWith("sigTab:")) {
+      const next=action.slice(7);
+      if(next==="wifi" || next==="ble") { sigTab=next; sigCap=6; top=0; resetTop=true; }
+    }
+    if(action==="sigStart") startSigTrack();
+    if(action==="sigStop") stopSigTrack();
+    if(action.startsWith("pickSigTarget:")) {
+      const key=action.slice(14);
+      stopSigTrack();
+      sigChart=[];
+      sigLastElapsed=-1;
+      if(key==="current") {
+        sigMode="current";
+        sigTargetId="";
+        return "popNested";
+      }
+      const picked=visibleRows[Number(key.slice(key.indexOf(":")+1))];
+      if(picked) {
+        if(key.startsWith("ap:")) { sigMode="ap"; sigTargetId=picked.bssid; }
+        else if(key.startsWith("ble:")) { sigMode="ble"; sigTargetId=picked.addr; }
+        return "popNested";
+      }
+    }
     if(action==="language") changeLanguage();
     if(action.startsWith("go:")) {
       const next=action.slice(3);
@@ -961,7 +1325,10 @@ export function preview(board,changeLanguage) {
       else if(ch==="erase") editor.value=editor.value.slice(0,-1);
       else if(ch.length===1 && editor.value.length<32) editor.value+=ch;
     }
-    if(action==="restart") chart=[];
+    if(action==="restart") {
+      if(route==="signal" && sigMode!=="current") sigChart=[];
+      else chart=[];
+    }
     if(action==="clearLog") events=[];
     if(action.startsWith("cell:")) cell=Number(action.slice(5));
     if(action==="record") {
@@ -1161,10 +1528,15 @@ export function preview(board,changeLanguage) {
       wifiCap=(id==="wifi" && scannedAps.length>6)?6:Infinity;
       dualCap=(id==="dual" && scannedAps.length>4)?4:Infinity;
       bleCap=(id==="ble" && bleDevs.length>6)?6:Infinity;
+      clientsCap=(id==="clients")?6:Infinity;
+      chCap=(id==="channel")?6:Infinity;
+      detectCap=(id==="detect")?6:Infinity;
+      lanCap=(id==="lan" && lanHosts.length>6)?6:Infinity;
+      sigCap=(id==="signalTargets")?6:Infinity;
       if(id==="map") { mapZoomDelta=0; mapCenter=null; mapMarker=mapMode==="example"?5:-1; }
       go(id);
     },
-    leave() { stopSubTool(); pendingMode=0; resetTop=false; route=""; paths=[]; editor=null; wifiCap=Infinity; dualCap=Infinity; bleCap=Infinity; mapCenter=null; },
+    leave() { stopSubTool(); pendingMode=0; resetTop=false; route=""; paths=[]; editor=null; wifiCap=Infinity; dualCap=Infinity; bleCap=Infinity; clientsCap=Infinity; chCap=Infinity; detectCap=Infinity; lanCap=Infinity; sigCap=Infinity; mapCenter=null; },
     tap(x,y) {
       update();
       const hit=canvas.pick(x,y,top);
@@ -1190,9 +1562,206 @@ export function preview(board,changeLanguage) {
         } else if(route==="ble" && !isBleScanning(1) && bleDevs.length>bleCap) {
           bleCap=Infinity;
           dirty=true;
+        } else if(route==="clients" && !isScanning(4) && !isScanning(7) && clientRows().rows.length>clientsCap) {
+          clientsCap=Infinity;
+          dirty=true;
+        } else if(route==="channel" && channelTab==="lock" && (chBand==="5G"?ch5.length:ch24.length)>chCap) {
+          chCap=Infinity;
+          dirty=true;
+        } else if(route==="detect" && (detectEvents.length+bleDevs.filter(d=>d.tag==="airtag" || d.tag==="flipper" || d.tag==="skimmer").length)>detectCap) {
+          detectCap=Infinity;
+          dirty=true;
+        } else if(route==="lan" && !lanSnap?.scanning && lanHosts.length>lanCap) {
+          lanCap=Infinity;
+          dirty=true;
+        } else if(route==="signalTargets" && (sigTab==="wifi"?scannedAps.length:bleDevs.length)>sigCap) {
+          sigCap=Infinity;
+          dirty=true;
         }
       }
       if(!visible || !dirty || held) return;
+      if(route==="signal" && !editor) {
+        const tgt=resolveSigTarget();
+        let seriesData=[], liveRssi=null;
+        if(tgt?.mode==="current") {
+          seriesData=chart;
+          liveRssi=current?.rssi??null;
+        } else if(tgt?.mode==="ap") {
+          seriesData=sigChart;
+          liveRssi=(sigTracking && scanSnap?.mode===11 && scanSnap.targetRssi!=null)?scanSnap.targetRssi:(tgt.ap?.rssi??null);
+        } else if(tgt?.mode==="ble") {
+          seriesData=sigChart;
+          liveRssi=(sigTracking && bleSnap?.mode===4 && bleSnap.targetRssi!=null)?bleSnap.targetRssi:(tgt.dev?.rssi??null);
+        }
+        const vals=seriesData.map(p=>p.value).filter(v=>v!=null);
+        canvas.layoutSignal({
+          title:t("signal"),
+          hasTarget:Boolean(tgt),
+          mode:tgt?.mode||"",
+          targetName:tgt?.name||"",
+          targetMeta:tgt?.meta||"",
+          liveRssi,
+          tracking:sigTracking,
+          samples:vals.length,
+          minRssi:vals.length?Math.min(...vals):null,
+          maxRssi:vals.length?Math.max(...vals):null,
+          seriesData,
+          statusLbl:stateLabel(),
+          t
+        });
+        dirty=false;
+        return canvas.buffer;
+      }
+      if(route==="signalTargets" && !editor) {
+        const tgt=resolveSigTarget();
+        const selectedKey=tgt?.mode==="current"?"current":(tgt?.id||"");
+        if(sigTab==="wifi") {
+          const all=scannedAps.slice().sort((a,b)=>b.rssi-a.rssi).slice(0,24);
+          visibleRows=all;
+          const rows=all.slice(0,sigCap).map((ap,i)=>({
+            main:ap.ssid||t("hiddenSsid"),
+            sub:ap.band+" · CH "+ap.channel,
+            rssi:ap.rssi,
+            picked:ap.bssid===selectedKey,
+            action:"pickSigTarget:ap:"+i
+          }));
+          canvas.layoutSignalTargets({title:t("sigTargets"),tab:"wifi",current,rows,selectedKey,t});
+        } else {
+          const all=bleDevs.slice().sort((a,b)=>b.rssi-a.rssi).slice(0,24);
+          visibleRows=all;
+          const rows=all.slice(0,sigCap).map((d,i)=>({
+            main:d.name||(d.vendor?d.vendor+" · "+d.addr.slice(-5):d.addr.slice(-8)),
+            sub:(d.tag?bleTagLabel(d.tag)+" · ":"")+d.addr.slice(-8),
+            rssi:d.rssi,
+            picked:d.addr===selectedKey,
+            action:"pickSigTarget:ble:"+i
+          }));
+          canvas.layoutSignalTargets({title:t("sigTargets"),tab:"ble",current,rows,selectedKey,t});
+        }
+        dirty=false;
+        return canvas.buffer;
+      }
+      if(route==="lan" && !editor) {
+        const scanning=Boolean(lanSnap?.scanning || lanPendingMode==="scan");
+        const list=scanning?lanHosts.slice(0,2):(lanHosts.length>lanCap?lanHosts.slice(0,lanCap):lanHosts);
+        canvas.layoutLan({
+          title:t("lan"), current, statusLbl:stateLabel(),
+          scanning,
+          probed:lanSnap?.probed??0,
+          total:lanSnap?.total??0,
+          progress:lanSnap?.progress??0,
+          hostCount:lanSnap?.hostCount??lanHosts.length,
+          hosts:list, t
+        });
+        dirty=false;
+        return canvas.buffer;
+      }
+      if(route==="lanHostDetail" && !editor) {
+        const host=lanHosts.find(h=>h.ip===lanActiveIp)??null;
+        const matchTarget=lanSnap?.pingTarget===lanActiveIp;
+        canvas.layoutLanHost({
+          title:t("lanHostDetail"), host, targetIp:lanActiveIp,
+          pingActive:Boolean((lanSnap?.pingActive && matchTarget) || lanPendingMode==="ping"),
+          pingSent:matchTarget?(lanSnap?.pingSent??0):0,
+          pingRecv:matchTarget?(lanSnap?.pingRecv??0):0,
+          pingLastMs:matchTarget?lanSnap?.pingLastMs:null,
+          pingMinMs:matchTarget?lanSnap?.pingMinMs:null,
+          pingMaxMs:matchTarget?lanSnap?.pingMaxMs:null,
+          pingAvgMs:matchTarget?lanSnap?.pingAvgMs:null,
+          pingDone:matchTarget?Boolean(lanSnap?.pingDone):false,
+          pingErr:matchTarget?(lanSnap?.pingErr||""):"",
+          t
+        });
+        dirty=false;
+        return canvas.buffer;
+      }
+      if(route==="detect" && !editor) {
+        const patrolling=Boolean(detectSnap?.active || detectPending);
+        const alertDevs=bleDevs.filter(d=>d.tag==="airtag" || d.tag==="flipper" || d.tag==="skimmer");
+        visibleRows=alertDevs;
+        const wifiRows=detectEvents.map(e=>({
+          kind:e.kind||"deauth",
+          main:e.label||e.mac,
+          sub:"CH "+e.channel+" · ×"+e.count,
+          rssi:e.rssi,
+          bleIdx:null
+        }));
+        const bleRows=alertDevs.map((d,idx)=>({
+          kind:"ble",
+          main:d.name||(d.vendor?d.vendor+" · "+d.addr.slice(-5):d.addr.slice(-8)),
+          sub:bleTagLabel(d.tag),
+          rssi:d.rssi,
+          bleIdx:idx
+        }));
+        const combined=[...wifiRows,...bleRows].slice(0,Math.min(20,detectCap));
+        canvas.layoutDetect({
+          title:t("detect"),
+          patrolling,
+          ch:detectSnap?.channel||1,
+          elapsed:detectSnap?.elapsed??0,
+          pkts:detectSnap?.pkts??0,
+          deauth:detectSnap?.deauth??0,
+          sae:detectSnap?.sae??0,
+          pine:detectSnap?.pine??0,
+          rid:detectSnap?.remoteId??0,
+          bleAlerts:alertDevs.length,
+          hasAlerts:detectEvents.length>0 || (detectSnap?.pkts??0)>0,
+          rows:combined,
+          t
+        });
+        dirty=false;
+        return canvas.buffer;
+      }
+      if(route==="channel" && channelTab==="lock" && !editor) {
+        const fixCh=board.fixedChannel||1;
+        const curCh=(scanSnap?.active && scanSnap.channel)?scanSnap.channel:fixCh;
+        const allCh=chBand==="5G"?ch5:ch24;
+        const channels=allCh.length>chCap?allCh.slice(0,chCap):allCh;
+        canvas.layoutChannelLock({
+          title:t("channel"), curCh, fixCh, chanHop:!!board.chanHop, band:chBand, channels, t
+        });
+        dirty=false;
+        return canvas.buffer;
+      }
+      if(route==="clients" && !editor) {
+        const modeId=clientsTab==="sta"?4:7;
+        const running=isScanning(modeId);
+        const {pickedAp,scopeLabel,rows:all}=clientRows();
+        const dur=(scanSnap?.active?scanSnap.duration:0)||board.scanDuration||15;
+        const el=(running && scanSnap?.active && scanSnap.mode===modeId)?(scanSnap.elapsed||0):0;
+        const left=Math.max(0,dur-el);
+        const ch=(running && scanSnap?.active && scanSnap.channel)?scanSnap.channel:(pickedAp?.channel||board.fixedChannel||1);
+        const totalCount=running?(clientsTab==="sta"?(scanSnap?.staCount??all.length):(scanSnap?.probeCount??all.length)):all.length;
+        const rows=running?all.slice(0,2):(all.length>clientsCap?all.slice(0,clientsCap):all);
+        canvas.layoutClients({
+          title:t("clients"), tab:clientsTab, running, ch, left, secUnit:t("secUnit"),
+          progress:scanProgress()??0, totalCount, scopeLabel, rows, t
+        });
+        dirty=false;
+        return canvas.buffer;
+      }
+      if(route==="channel" && channelTab==="traffic" && !editor) {
+        const running=isScanning(6);
+        const wait=pendingMode===6;
+        const fixCh=board.fixedChannel||1;
+        const curCh=(running && scanSnap?.active && scanSnap.channel)?scanSnap.channel:fixCh;
+        const dur=(scanSnap?.active?scanSnap.duration:0)||board.scanDuration||15;
+        const el=(running && scanSnap?.active && scanSnap.mode===6)?(scanSnap.elapsed||0):0;
+        const left=Math.max(0,dur-el);
+        const markedCount=scannedAps.filter(a=>a.selected).length;
+        canvas.layoutChannelTraffic({
+          title:t("channel"), running, ch:curCh, fixCh, left, secUnit:t("secUnit"),
+          progress:scanProgress()??0,
+          pps:wait?0:(scanSnap?.pps??0),
+          total:wait?0:(scanSnap?.totalPkts??0),
+          mgmt:wait?0:(scanSnap?.mgmtPkts??0),
+          ctrl:wait?0:(scanSnap?.ctrlPkts??0),
+          data:wait?0:(scanSnap?.dataPkts??0),
+          markedCount, t
+        });
+        dirty=false;
+        return canvas.buffer;
+      }
       if(route==="ble" && !editor) {
         const scanning=isBleScanning(1);
         const dur=(scanning && bleSnap?.active && bleSnap.duration)?bleSnap.duration:(board.bleDuration||15);
