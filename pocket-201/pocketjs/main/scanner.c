@@ -2,6 +2,7 @@
 #include "capture.h"
 #include "csi.h"
 #include "detect.h"
+#include "lan_util.h"
 #include "scanner.h"
 #include "network.h"
 #include "storage.h"
@@ -98,7 +99,7 @@ static int64_t start_us, end_us, last_hop_us, last_pps_us, last_publish_us;
 static uint16_t run_duration_s = 15;
 static uint32_t snapshot_version;
 
-static uint32_t pps, peak_pps, window_pkts;
+static uint32_t pps, peak_pps, window_pkts, target_pps, target_window_pkts;
 static uint32_t total_pkts, mgmt_pkts, ctrl_pkts, data_pkts, target_pkts;
 static int8_t target_rssi = -127;
 static bool target_rssi_valid;
@@ -422,6 +423,7 @@ static void scanner_rx_cb(void *buf, wifi_promiscuous_pkt_type_t type)
         if (hit) {
             total_pkts++;
             window_pkts++;
+            target_window_pkts++;
         }
     } else if (cur_mode == SCAN_AP_RAW) {
         total_pkts++;
@@ -440,7 +442,10 @@ static void scanner_rx_cb(void *buf, wifi_promiscuous_pkt_type_t type)
                       (len >= 16 && memcmp(p + 10, target_bssid, 6) == 0);
             }
         }
-        if (hit) target_pkts++;
+        if (hit) {
+            target_pkts++;
+            target_window_pkts++;
+        }
     } else if (cur_mode == SCAN_AP_PROBES) {
         if (type == WIFI_PKT_MGMT && len >= 24 && p[0] == 0x40) {
             bool recorded = false;
@@ -488,6 +493,7 @@ static void scanner_rx_cb(void *buf, wifi_promiscuous_pkt_type_t type)
             total_pkts++;
             window_pkts++;
             target_pkts++;
+            target_window_pkts++;
             if (type == WIFI_PKT_MGMT) mgmt_pkts++;
             else if (type == WIFI_PKT_CTRL) ctrl_pkts++;
             else if (type == WIFI_PKT_DATA) data_pkts++;
@@ -495,7 +501,9 @@ static void scanner_rx_cb(void *buf, wifi_promiscuous_pkt_type_t type)
             if (rssi < 0 && rssi > -127) aps[idx].rssi = rssi;
             if (sta) record_station_locked(aps[idx].bssid, sta, rssi);
         }
-    } else if (cur_mode == SCAN_MAP_LISTEN && (type == WIFI_PKT_MGMT || type == WIFI_PKT_DATA) && len >= 24) {
+    } else if (cur_mode == SCAN_MAP_LISTEN &&
+               (((type == WIFI_PKT_MGMT || type == WIFI_PKT_DATA) && len >= 24) ||
+                (type == WIFI_PKT_CTRL && len >= 16))) {
         const bool tx_match = memcmp(p + 10, target_bssid, 6) == 0;
         const bool bssid_match = (type == WIFI_PKT_MGMT && p[0] != 0x40 && memcmp(p + 16, target_bssid, 6) == 0);
         if ((tx_match || bssid_match) && rssi < 0 && rssi > -127) {
@@ -731,6 +739,7 @@ static void publish_snapshot(JSContext *js, JSValue board, int64_t now, uint8_t 
     JS_SetPropertyStr(js, snap, "ctrlPkts", JS_NewUint32(js, ctrl_pkts));
     JS_SetPropertyStr(js, snap, "dataPkts", JS_NewUint32(js, data_pkts));
     JS_SetPropertyStr(js, snap, "targetPkts", JS_NewUint32(js, target_pkts));
+    JS_SetPropertyStr(js, snap, "targetPps", JS_NewUint32(js, target_pps));
     JS_SetPropertyStr(js, snap, "targetRssi", target_rssi_valid ? JS_NewInt32(js, target_rssi) : JS_NULL);
 
     if (pub_mask && snap_buf) {
@@ -775,11 +784,15 @@ static void publish_snapshot(JSContext *js, JSValue board, int64_t now, uint8_t 
                 char ap_mac[18], sta_mac[18];
                 format_mac(snap_buf->stations[i].ap_bssid, ap_mac);
                 format_mac(snap_buf->stations[i].mac, sta_mac);
+                const char *vendor = lan_oui_vendor(snap_buf->stations[i].mac);
+                const bool is_priv = (snap_buf->stations[i].mac[0] & 0x02u) != 0;
                 JSValue obj = JS_NewObject(js);
                 JS_SetPropertyStr(js, obj, "ap", JS_NewString(js, ap_mac));
                 JS_SetPropertyStr(js, obj, "mac", JS_NewString(js, sta_mac));
                 JS_SetPropertyStr(js, obj, "rssi", JS_NewInt32(js, snap_buf->stations[i].rssi));
                 JS_SetPropertyStr(js, obj, "frames", JS_NewInt32(js, snap_buf->stations[i].frames));
+                JS_SetPropertyStr(js, obj, "vendor", JS_NewString(js, vendor ? vendor : ""));
+                JS_SetPropertyStr(js, obj, "priv", JS_NewBool(js, is_priv));
                 JS_SetPropertyUint32(js, sta_arr, i, obj);
             }
             JS_SetPropertyStr(js, snap, "stations", sta_arr);
@@ -791,11 +804,18 @@ static void publish_snapshot(JSContext *js, JSValue board, int64_t now, uint8_t 
             for (int i = 0; i < n_probes; i++) {
                 char mac[18];
                 format_mac(snap_buf->probes[i].mac, mac);
+                const char *vendor = lan_oui_vendor(snap_buf->probes[i].mac);
+                const bool is_priv = (snap_buf->probes[i].mac[0] & 0x02u) != 0;
+                const bool is_wild = !snap_buf->probes[i].ssid[0] ||
+                                     (snap_buf->probes[i].ssid[0] == '*' && snap_buf->probes[i].ssid[1] == ' ');
                 JSValue obj = JS_NewObject(js);
                 JS_SetPropertyStr(js, obj, "ssid", JS_NewString(js, snap_buf->probes[i].ssid));
                 JS_SetPropertyStr(js, obj, "mac", JS_NewString(js, mac));
                 JS_SetPropertyStr(js, obj, "rssi", JS_NewInt32(js, snap_buf->probes[i].rssi));
                 JS_SetPropertyStr(js, obj, "count", JS_NewInt32(js, snap_buf->probes[i].count));
+                JS_SetPropertyStr(js, obj, "wild", JS_NewBool(js, is_wild));
+                JS_SetPropertyStr(js, obj, "vendor", JS_NewString(js, vendor ? vendor : ""));
+                JS_SetPropertyStr(js, obj, "priv", JS_NewBool(js, is_priv));
                 JS_SetPropertyUint32(js, probe_arr, i, obj);
             }
             JS_SetPropertyStr(js, snap, "probes", probe_arr);
@@ -896,7 +916,8 @@ static bool start_scan_cmd(JSContext *js, JSValue board, int32_t cmd, uint16_t d
         probe_seq = 0;
         last_pub_sta_seq = 0;
         last_pub_probe_seq = 0;
-        pps = peak_pps = window_pkts = total_pkts = mgmt_pkts = ctrl_pkts = data_pkts = target_pkts = 0;
+        pps = peak_pps = window_pkts = target_pps = target_window_pkts = 0;
+    total_pkts = mgmt_pkts = ctrl_pkts = data_pkts = target_pkts = 0;
         portEXIT_CRITICAL(&scan_mux);
         storage_clear_scan();
         return true;
@@ -979,7 +1000,8 @@ static bool start_scan_cmd(JSContext *js, JSValue board, int32_t cmd, uint16_t d
 
     portENTER_CRITICAL(&scan_mux);
     rx_cb_count = 0;
-    pps = peak_pps = window_pkts = total_pkts = mgmt_pkts = ctrl_pkts = data_pkts = target_pkts = 0;
+    pps = peak_pps = window_pkts = target_pps = target_window_pkts = 0;
+    total_pkts = mgmt_pkts = ctrl_pkts = data_pkts = target_pkts = 0;
     target_rssi = -127;
     target_rssi_valid = false;
     if (cmd == SCAN_FULL || cmd == SCAN_DUAL) {
@@ -1117,6 +1139,8 @@ void scanner_update(JSContext *js, JSValue board, uint16_t duration_s, bool chan
                 portENTER_CRITICAL(&scan_mux);
                 pps = window_pkts;
                 window_pkts = 0;
+                target_pps = target_window_pkts;
+                target_window_pkts = 0;
                 if (pps > peak_pps) peak_pps = pps;
                 portEXIT_CRITICAL(&scan_mux);
             }
@@ -1133,6 +1157,9 @@ void scanner_update(JSContext *js, JSValue board, uint16_t duration_s, bool chan
                 if (pps == 0 && window_pkts > 0) {
                     pps = window_pkts;
                     if (pps > peak_pps) peak_pps = pps;
+                }
+                if (target_pps == 0 && target_window_pkts > 0) {
+                    target_pps = target_window_pkts;
                 }
                 portEXIT_CRITICAL(&scan_mux);
             }

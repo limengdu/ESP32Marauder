@@ -19,7 +19,7 @@
   "language": ["Language", "语言"],
   "switchLanguage": ["简体中文", "English"],
   "clock": ["Clock", "时钟"],
-  "quick": ["Quick controls", "快捷控制"],
+  "quick": ["Status", "状态总览"],
   "settings": ["Settings", "设置"],
   "network": ["Wi-Fi", "无线网络"],
   "power": ["Battery", "电池"],
@@ -42,5 +42,12 @@
   "space": ["Space", "空格"],
   "delete": ["Del", "删除"],
   "scanDuration": ["Scan duration", "扫描时长"],
-  "secUnit": ["s", "秒"]
+  "secUnit": ["s", "秒"],
+  "chanHop": ["Channel hop", "频道轮跳"],
+  "enabled": ["On", "开启"],
+  "disabled": ["Off", "关闭"],
+  "usbOn": ["Connected", "已连接"],
+  "usbOff": ["Unplugged", "未接入"],
+  "memLabel": ["Memory", "可用内存"],
+  "uptimeShort": ["Up", "运行"]
 }

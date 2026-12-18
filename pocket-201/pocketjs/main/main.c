@@ -214,7 +214,51 @@ static void sync_map_save(JSContext *js, JSValue board, JSAtom a_map_save)
 
 static position_t fix;
 static int64_t fix_time;
-static unsigned received, syncs;
+static unsigned received, syncs, serial_tx_bytes;
+
+enum { SERIAL_LOG_CAP = 32, SERIAL_LINE_LEN = 64 };
+typedef struct {
+    uint32_t sec;
+    char dir;
+    char text[SERIAL_LINE_LEN];
+} serial_log_entry_t;
+
+static serial_log_entry_t serial_log[SERIAL_LOG_CAP];
+static uint8_t serial_log_head, serial_log_count;
+static uint32_t serial_log_seq, last_pub_log_seq;
+static bool send_status_now;
+
+static void serial_log_push(uint32_t sec, char dir, const char *text)
+{
+    if (!text) return;
+    serial_log_entry_t *e = &serial_log[serial_log_head];
+    e->sec = sec;
+    e->dir = dir;
+    size_t j = 0;
+    for (size_t i = 0; text[i] && j < SERIAL_LINE_LEN - 1; i++) {
+        unsigned char c = (unsigned char)text[i];
+        if (c == '\r' || c == '\n') continue;
+        e->text[j++] = (c >= 0x20 && c < 0x7f) ? (char)c : ' ';
+    }
+    e->text[j] = 0;
+    if (j == 0) return;
+    serial_log_head = (uint8_t)((serial_log_head + 1) % SERIAL_LOG_CAP);
+    if (serial_log_count < SERIAL_LOG_CAP) serial_log_count++;
+    serial_log_seq++;
+}
+
+static void usb_send_line(uint32_t sec, const char *text, const char *log_text)
+{
+    if (usb_serial_jtag_is_connected() && text) {
+        size_t len = strlen(text);
+        if (len > 0) {
+            usb_serial_jtag_write_bytes(text, len, 0);
+            usb_serial_jtag_write_bytes("\n", 1, 0);
+            serial_tx_bytes += (unsigned)(len + 1);
+        }
+    }
+    serial_log_push(sec, 'T', log_text ? log_text : text);
+}
 
 static void receive_usb(int seconds)
 {
@@ -227,14 +271,26 @@ static void receive_usb(int seconds)
     for (int i = 0; i < count; i++) {
         if (buf[i] == '\n' || buf[i] == '\r') {
             line[used] = 0;
+            if (!overflow && used > 0) {
+                serial_log_push((uint32_t)seconds, 'R', line);
+            }
             int h, m, s;
             if (!overflow && used == 7 && strspn(line+1, "0123456789") == 6 && sscanf(line, "T%2d%2d%2d", &h, &m, &s) == 3 &&
                 h >= 0 && h < 24 && m >= 0 && m < 60 && s >= 0 && s < 60) {
                 clock_base = (h*3600 + m*60 + s + 86400 - seconds%86400)%86400;
                 syncs++;
                 printf("C5 clock %02d:%02d:%02d\n", h, m, s);
+                serial_log_push((uint32_t)seconds, 'T', "clock synced");
             } else if (!strncmp(line, "$GPGGA,", 7) || !strncmp(line, "$GNGGA,", 7)) {
                 fix_time = !overflow && position_parse(line, &fix) ? esp_timer_get_time() : 0;
+            } else if (!overflow && strcmp(line, "PING") == 0) {
+                usb_send_line((uint32_t)seconds, "C5 PONG", "C5 PONG");
+            } else if (!overflow && strcmp(line, "HELP") == 0) {
+                usb_send_line((uint32_t)seconds,
+                              "C5 cmds: STATUS PING HELP T<HHMMSS> BLESCAN PCAP CAPTEST LANTEST DETECTTEST",
+                              "cmds: STATUS PING HELP ...");
+            } else if (!overflow && strcmp(line, "STATUS") == 0) {
+                send_status_now = true;
             } else if (!overflow && strcmp(line, "BLESCAN") == 0) {
                 ble_trigger_diag_scan(5);
             } else if (!overflow && strcmp(line, "PCAP") == 0) {
@@ -258,9 +314,10 @@ static void publish_stats(JSContext *js, JSValue board, int64_t now, bool ui_bus
     static int64_t next;
     static bool has_fix;
     const bool usb = usb_serial_jtag_is_connected();
+    const bool log_dirty = (serial_log_seq != last_pub_log_seq);
     if (!usb || now - fix_time >= 5000000) fix_time = 0;
-    if ((ui_busy || now < next) && has_fix == (fix_time != 0)) return;
-    next = now + 1000000;
+    if ((ui_busy || (now < next && !log_dirty)) && has_fix == (fix_time != 0)) return;
+    if (now >= next) next = now + 1000000;
     has_fix = fix_time != 0;
     esp_chip_info_t chip;
     esp_chip_info(&chip);
@@ -269,9 +326,25 @@ static void publish_stats(JSContext *js, JSValue board, int64_t now, bool ui_bus
     JS_SetPropertyStr(js, stats, "revision", JS_NewInt32(js, chip.revision));
     JS_SetPropertyStr(js, stats, "usb", JS_NewBool(js, usb));
     JS_SetPropertyStr(js, stats, "rx", JS_NewUint32(js, received));
+    JS_SetPropertyStr(js, stats, "tx", JS_NewUint32(js, serial_tx_bytes));
     JS_SetPropertyStr(js, stats, "syncs", JS_NewUint32(js, syncs));
+    JS_SetPropertyStr(js, stats, "logSeq", JS_NewUint32(js, serial_log_seq));
     JS_SetPropertyStr(js, stats, "internal", JS_NewUint32(js, heap_caps_get_free_size(MALLOC_CAP_INTERNAL)));
     JS_SetPropertyStr(js, stats, "psram", JS_NewUint32(js, heap_caps_get_free_size(MALLOC_CAP_SPIRAM)));
+    if (log_dirty) {
+        JSValue arr = JS_NewArray(js);
+        for (uint8_t i = 0; i < serial_log_count; i++) {
+            uint8_t idx = (uint8_t)((serial_log_head + SERIAL_LOG_CAP - 1 - i) % SERIAL_LOG_CAP);
+            JSValue item = JS_NewObject(js);
+            char dir_str[2] = {serial_log[idx].dir, 0};
+            JS_SetPropertyStr(js, item, "sec", JS_NewUint32(js, serial_log[idx].sec));
+            JS_SetPropertyStr(js, item, "dir", JS_NewString(js, dir_str));
+            JS_SetPropertyStr(js, item, "text", JS_NewString(js, serial_log[idx].text));
+            JS_SetPropertyUint32(js, arr, i, item);
+        }
+        JS_SetPropertyStr(js, stats, "serialLog", arr);
+        last_pub_log_seq = serial_log_seq;
+    }
     if (has_fix) {
         JSValue pos = JS_NewObject(js);
         JS_SetPropertyStr(js, pos, "lat", JS_NewFloat64(js, fix.latitude));
@@ -360,12 +433,16 @@ void app_main(void)
     JSAtom a_fixed_ch = JS_NewAtom(js, "fixedChannel");
     JSAtom a_busy = JS_NewAtom(js, "busy");
     JSAtom a_map_save = JS_NewAtom(js, "mapSave");
+    JSAtom a_console_cmd = JS_NewAtom(js, "consoleCmd");
+    JSAtom a_clock_base = JS_NewAtom(js, "clockBase");
     JSAtom a_mv = JS_NewAtom(js, "mv"), a_second = JS_NewAtom(js, "second"), a_level = JS_NewAtom(js, "level");
     JS_SetProperty(js, board, a_language, JS_NewInt32(js, language));
     JS_SetProperty(js, board, a_short_swipe, JS_NewInt32(js, short_swipe));
     JS_SetProperty(js, board, a_scan_dur, JS_NewInt32(js, scan_duration));
     JS_SetProperty(js, board, a_chan_hop, JS_NewInt32(js, chan_hop));
     JS_SetProperty(js, board, a_fixed_ch, JS_NewInt32(js, fixed_channel));
+    JS_SetProperty(js, board, a_console_cmd, JS_NewInt32(js, 0));
+    JS_SetProperty(js, board, a_clock_base, JS_NewInt32(js, clock_base));
     scanner_publish_initial(js, board);
     lan_publish_initial(js, board);
     detect_publish_initial(js, board);
@@ -374,8 +451,9 @@ void app_main(void)
     ble_start();
     publish_map_points(js, board);
     printf("C5 PocketJS booted bundle=%u\n", (unsigned)package.size);
+    serial_log_push(0, 'T', "PocketJS C5 booted");
     unsigned last_report = 0, frames = 0, paints = 0, max_frame_us = 0;
-    int last_mv = -999, last_minute = -999;
+    int last_mv = -999, last_minute = -999, last_clock_base = -2;
     int64_t next_frame = esp_timer_get_time();
     int busy_streak = 0;
     for (;;) {
@@ -384,6 +462,10 @@ void app_main(void)
         int seconds = start / 1000000;
         bool ui_busy = read_atom(js, board, a_busy) > 0;
         receive_usb(seconds);
+        if (clock_base != last_clock_base) {
+            JS_SetProperty(js, board, a_clock_base, JS_NewInt32(js, clock_base));
+            last_clock_base = clock_base;
+        }
         publish_stats(js, board, start, ui_busy);
         int minute = clock_base < 0 ? -1 : ((clock_base + seconds) % 86400) / 60;
         int mv = ms - atomic_load(&last_sample) > 7000 ? -1 : atomic_load(&voltage);
@@ -455,6 +537,10 @@ void app_main(void)
         if (new_time != minute && new_time >= 0 && new_time < 1440) {
             clock_base = (new_time * 60 + 86400 - seconds%86400)%86400;
             last_minute = new_time;
+            if (clock_base != last_clock_base) {
+                JS_SetProperty(js, board, a_clock_base, JS_NewInt32(js, clock_base));
+                last_clock_base = clock_base;
+            }
         }
         int selected = read_atom(js, board, a_language);
         if (selected >= 0 && selected <= 1 && selected != language) {
@@ -496,18 +582,39 @@ void app_main(void)
                 ESP_ERROR_CHECK(nvs_commit(preferences));
 #endif
         }
-        if (usb_serial_jtag_is_connected() && (!last_report || ms - last_report >= 5000)) {
+        int con_cmd = read_atom(js, board, a_console_cmd);
+        if (con_cmd > 0) {
+            JS_SetProperty(js, board, a_console_cmd, JS_NewInt32(js, 0));
+            if (con_cmd == 1) {
+                send_status_now = true;
+            } else if (con_cmd == 2) {
+                serial_log_count = 0;
+                serial_log_head = 0;
+                serial_log_seq++;
+            }
+        }
+        if (send_status_now || (usb_serial_jtag_is_connected() && (!last_report || ms - last_report >= 5000))) {
+            if (!ui_busy) JS_RunGC(JS_GetRuntime(js));
             char report[192];
             unsigned secs = last_report ? (ms - last_report) : ms;
             unsigned fps = secs ? (frames * 1000u + secs / 2u) / secs : frames;
+            unsigned int_free = (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL);
+            unsigned ps_free = (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM);
             int length = snprintf(report, sizeof(report),
                 "C5 status ms=%u touch=%d mv=%d pct=%d lang=%u route=%d fps=%u maxms=%u paints=%u internal=%u psram=%u stack=%u\n",
                 ms, ready, mv, read_atom(js, board, a_level), language, motion.route,
                 fps, (unsigned)((max_frame_us + 500) / 1000), paints,
-                (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL),
-                (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM),
-                (unsigned)uxTaskGetStackHighWaterMark(NULL));
-            if (length > 0 && length < sizeof(report)) usb_serial_jtag_write_bytes(report, length, 0);
+                int_free, ps_free, (unsigned)uxTaskGetStackHighWaterMark(NULL));
+            if (usb_serial_jtag_is_connected() && length > 0 && length < sizeof(report)) {
+                usb_serial_jtag_write_bytes(report, length, 0);
+                serial_tx_bytes += (unsigned)length;
+            }
+            if (send_status_now) {
+                char brief[SERIAL_LINE_LEN];
+                snprintf(brief, sizeof(brief), "status mv=%d ram=%uK fps=%u", mv, int_free / 1024u, fps);
+                serial_log_push((uint32_t)seconds, 'T', brief);
+                send_status_now = false;
+            }
             last_report = ms;
             frames = 0;
             paints = 0;

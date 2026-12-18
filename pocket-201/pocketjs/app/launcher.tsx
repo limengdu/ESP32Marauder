@@ -24,6 +24,7 @@ const board = { mv:-1, second:0, minute:-1, link:null, stats:null, language:1, s
   capCmd:0, capMode:0, capDuration:30, capChannel:1, capTarget:"", capture:null as any,
   lanCmd:0, lanTarget:"", lan:null as any,
   detectCmd:0, detect:null as any,
+  consoleCmd:0, clockBase:-1,
   pressAmt:0, pressX:0, pressY:0, rippleX:0, rippleY:0, rippleP:0, scrollA:0, scrollOver:0, bootP:0, pulse:0 };
 (globalThis as typeof globalThis & { pocketBoard: typeof board }).pocketBoard = board;
 
@@ -34,14 +35,43 @@ export default function Launcher() {
   const Network = wifi.Panel;
   const [shortSwipe,setShortSwipe] = createSignal(true);
   const [scanDur,setScanDur] = createSignal(15);
+  const [chanHop,setChanHop] = createSignal(true);
   const [screen,setScreen] = createSignal("home");
   const [scene,setScene] = createSignal("idle");
   const [renderX,setRenderX] = createSignal(0);
   const setPressed = (id:number)=>{ board.pressed=id; };
-  let prime=0, menuKey="";
+  let prime=0, menuKey="", quickKey="", wasQuickOpen=false;
   const layer = (id:string)=>id==="home"?0:id==="preview"?1:id==="quick"?3:id==="settings"?4:2;
   const [level,setLevel] = createSignal(-1);
   const [clock,setClock] = createSignal("--:--");
+  const [quickSnap,setQuickSnap] = createSignal({
+    ssid:"Wi-Fi", sig:"", wifiCol:blue, ipLine:"IP —", gwLine:"",
+    usbHead:"USB", usbCol:"#fdaa5c", usbRx:"RX 0 B", usbTx:"TX 0 B",
+    ramLine:"RAM —", psramLine:"PSRAM —", upLine:"Up 00m", batLine:"—",
+  });
+  function buildQuickSnap() {
+    const l = board.networkState===2 ? (board.link as any) : null;
+    const rawSsid = l?.name || "Wi-Fi";
+    const ssid = rawSsid.length>14 ? rawSsid.slice(0,13)+"…" : rawSsid;
+    const bandShort = l?.band ? (String(l.band).includes("5") ? "5G" : "2.4G") : "";
+    const sig = l && l.rssi ? l.rssi+"dBm"+(bandShort ? " "+bandShort : "") : wifi.summary();
+    const ipLine = l?.ip ? "IP "+l.ip+(l.channel ? " · CH "+l.channel : "") : "IP —";
+    const gwLine = l?.gateway ? "GW "+l.gateway : t("netOff");
+    const st = board.stats as any;
+    const usb = Boolean(st?.usb);
+    const usbHead = usb ? (language() ? "USB 已连" : "USB On") : (language() ? "USB 未连" : "USB Off");
+    const upMinTotal = Math.max(0, Math.floor((board.second||0)/60));
+    const upMin = upMinTotal<60 ? pad(upMinTotal)+"m" : Math.floor(upMinTotal/60)+"h"+pad(upMinTotal%60)+"m";
+    return {
+      ssid, sig, wifiCol: l ? green : blue, ipLine, gwLine,
+      usbHead, usbCol: usb ? green : "#fdaa5c",
+      usbRx: "RX "+(st?.rx??0)+" B", usbTx: "TX "+(st?.tx??0)+" B",
+      ramLine: "RAM "+(st?.internal!=null ? Math.floor(st.internal/1024)+"K" : "—"),
+      psramLine: "PSRAM "+(st?.psram!=null ? (st.psram/1048576).toFixed(1)+"M" : "—"),
+      upLine: t("uptimeShort")+" "+upMin,
+      batLine: (lastMv>=0 ? (lastMv/1000).toFixed(2)+"V · " : "")+(level()<0 ? "—" : "≈"+level()+"%"),
+    };
+  }
   const panels=preview({
     get language(){return board.language;}, get mv(){return board.mv;},
     get second(){return board.second;}, get minute(){return board.minute;},
@@ -77,7 +107,9 @@ export default function Launcher() {
     get lanTarget(){return board.lanTarget;}, set lanTarget(v:string){board.lanTarget=v;},
     get lan(){return board.lan;},
     get detectCmd(){return board.detectCmd;}, set detectCmd(v:number){board.detectCmd=v;},
-    get detect(){return board.detect;}
+    get detect(){return board.detect;},
+    get consoleCmd(){return board.consoleCmd;}, set consoleCmd(v:number){board.consoleCmd=v;},
+    get clockBase(){return board.clockBase;}
   },toggleLanguage);
   const pageSpring = createSpring({ stiffness: 460, damping: 38, precision: 0.4, vPrecision: 10 });
   const pullSpring = createSpring({ stiffness: 560, damping: 45, precision: 0.5, vPrecision: 14 });
@@ -195,30 +227,31 @@ export default function Launcher() {
       triggerRipple(x,y);
       wifi.tap(x,y);
     } else if (isMenu()) {
-      if (screen()==="quick") {
-        if (x<8 || x>=232) return;
-        if (y<104) { triggerRipple(x,y); open("network"); }
-        else if (y>=110 && y<196) {
-          if (x<117) { triggerRipple(x,y); toggleLanguage(); }
-          else if (x>=123) { triggerRipple(x,y); open("channel"); }
-        } else if (y>=202 && y<258) { triggerRipple(x,y); open("device"); }
-      } else {
-        if ((y-TOP)%47>=43) return;
-        const row=Math.floor((y-TOP)/47);
-        if (row<0 || row>4) return;
+      if (screen()==="quick") return;
+      if ((y-TOP)%47>=43) return;
+      const row=Math.floor((y-TOP)/47);
+      if (row<0 || row>4) return;
+      if (row===0) { triggerRipple(x,y); toggleLanguage(); }
+      if (row===1) {
         triggerRipple(x,y);
-        if (row===0) open("network");
-        if (row===1) toggleLanguage();
-        if (row===2) {
-          board.shortSwipe=shortSwipe()?0:1;
-          setShortSwipe(!!board.shortSwipe);
-        }
-        if (row===3) {
-          const idx=scanDurations.indexOf(board.scanDuration);
-          board.scanDuration=scanDurations[(idx+1)%scanDurations.length];
-          setScanDur(board.scanDuration);
-        }
-        if (row===4) open("clock");
+        board.shortSwipe=shortSwipe()?0:1;
+        setShortSwipe(!!board.shortSwipe);
+      }
+      if (row===2) {
+        triggerRipple(x,y);
+        const idx=scanDurations.indexOf(board.scanDuration);
+        board.scanDuration=scanDurations[(idx+1)%scanDurations.length];
+        setScanDur(board.scanDuration);
+      }
+      if (row===3) {
+        triggerRipple(x,y);
+        board.chanHop=chanHop()?0:1;
+        setChanHop(!!board.chanHop);
+      }
+      if (row===4 && x>=136) {
+        triggerRipple(x,y);
+        const cur = Math.max(0,board.minute);
+        board.minute = x<182 ? (cur+60)%1440 : Math.floor(cur/60)*60+(cur+1)%60;
       }
     } else if (screen()==="clock") {
       if (y>=124 && y<177) {
@@ -388,6 +421,7 @@ export default function Launcher() {
     wifi.update(screen()==="network");
     setShortSwipe(!!board.shortSwipe);
     if (scanDur()!==board.scanDuration) setScanDur(board.scanDuration);
+    if (chanHop()!==(board.chanHop!==0)) setChanHop(board.chanHop!==0);
     if (hiding && pullSpring.value<=0.5) {
       hiding=false;
       cooldown=board.second+.04;
@@ -489,9 +523,16 @@ export default function Launcher() {
     board.bootP=bootStarted?Math.round(bootSpring.value):0;
     board.pulse=board.networkState===1 && (screen()==="quick" || screen()==="network")
       ? Math.round((0.5-0.5*Math.cos(now*5.0))*255) : 0;
-    const curMenuKey = isMenu() ? screen()+"|"+language()+"|"+level()+"|"+clock()+"|"+(shortSwipe()?1:0)+"|"+scanDur()+"|"+board.networkState : "";
+    const quickReady = screen()==="quick" && board.pull===H && !axis && !hiding;
+    const discreteQuickKey = language()+"|"+level()+"|"+board.networkState+"|"+((board.link as any)?.ip||"");
+    const curSettingsKey = "settings|"+language()+"|"+clock()+"|"+(shortSwipe()?1:0)+"|"+scanDur()+"|"+(chanHop()?1:0);
     if (prime<0) {
-      if (isMenu()) menuKey=curMenuKey;
+      if (screen()==="quick") {
+        setQuickSnap(buildQuickSnap());
+        quickKey=discreteQuickKey;
+      } else if (screen()==="settings") {
+        menuKey=curSettingsKey;
+      }
       board.slot=isMenu()?board.route+2:active?4:3;
       setScene(active?"idle":screen());
       prime=0;
@@ -500,12 +541,18 @@ export default function Launcher() {
       setScene("home");
       setRenderX(prime++*W);
     } else if (prime<HOME_PAGES+2) {
+      if (prime===HOME_PAGES) setQuickSnap(buildQuickSnap());
       board.slot=prime++===HOME_PAGES?5:6;
       setScene(board.slot===5?"quick":"settings");
-    } else if (isMenu() && board.pull===H && !axis && !hiding && curMenuKey!==menuKey) {
-      menuKey=curMenuKey;
-      board.slot=board.route+2;
-      setScene(screen());
+    } else if (quickReady && (!wasQuickOpen || discreteQuickKey!==quickKey)) {
+      setQuickSnap(buildQuickSnap());
+      quickKey=discreteQuickKey;
+      board.slot=5;
+      setScene("quick");
+    } else if (screen()==="settings" && board.pull===H && !axis && !hiding && curSettingsKey!==menuKey) {
+      menuKey=curSettingsKey;
+      board.slot=6;
+      setScene("settings");
     } else if (screen()==="home" || active || isMenu()) {
       board.slot=4;
       setScene("idle");
@@ -513,6 +560,7 @@ export default function Launcher() {
       board.slot=3;
       setScene(screen());
     }
+    wasQuickOpen=quickReady;
     board.x=Math.round(pageSpring.value);
     board.y=active?Math.round(list.offset()):0;
     if (pendingSlide) {
@@ -539,7 +587,7 @@ export default function Launcher() {
               style={{insetL:8+i()%2*115+Math.floor(i()/6)*W,insetT:Math.floor(i()%6/2)*78,
                 radius:i()%6>=4?20:14,bgColor:tile.bg}}>
               <Image class="w-[32] h-[32]" src={tile.file}/>
-              <Text class="text-base" style={{textColor:tile.key==="gps"?gray:white}}>{t(tile.key)}</Text>
+              <Text class="text-base" style={{textColor:white}}>{t(tile.key)}</Text>
             </View>
           }</For>
         </View>
@@ -552,25 +600,28 @@ export default function Launcher() {
             <Image class="absolute right-[27] top-[8] w-[18] h-[18]" src="home.png"/>
           </View>
           <Show when={scene()==="quick"}>
-            <View class="absolute left-[8] top-[48] w-[224] h-[56] rounded-[16px] items-center px-3 gap-3" style={{bgColor:"#00182b"}}>
-              <Image class="w-[30] h-[30]" src="wifi.png"/>
-              <View class="flex-col">
-                <Text class="text-base font-bold text-white">Wi-Fi</Text>
-                <Text class="text-sm" style={{textColor:blue}}>{wifi.summary()}</Text>
+            <View class="absolute left-[8] top-[48] w-[224] h-[78] rounded-[16px] flex-col justify-center px-3 gap-1" style={{bgColor:"#00182b"}}>
+              <View class="flex-row justify-between items-center w-full">
+                <Text class="text-sm font-bold text-white">{quickSnap().ssid}</Text>
+                <Text class="text-xs" style={{textColor:quickSnap().wifiCol}}>{quickSnap().sig}</Text>
               </View>
+              <Text class="text-xs text-white">{quickSnap().ipLine}</Text>
+              <Text class="text-xs" style={{textColor:gray}}>{quickSnap().gwLine}</Text>
             </View>
-            <View class="absolute left-[8] top-[110] w-[109] h-[86] rounded-[16px] flex-col items-center justify-center gap-1" style={{bgColor:"#130c25"}}>
-              <Image class="w-[30] h-[30]" src="language.png"/>
-              <Text class="text-base text-white">{t("switchLanguage")}</Text>
+            <View class="absolute left-[8] top-[132] w-[109] h-[64] rounded-[16px] flex-col justify-center px-3 gap-1" style={{bgColor:"#101924"}}>
+              <Text class="text-sm font-bold" style={{textColor:quickSnap().usbCol}}>{quickSnap().usbHead}</Text>
+              <Text class="text-xs" style={{textColor:gray}}>{quickSnap().usbRx}</Text>
+              <Text class="text-xs" style={{textColor:gray}}>{quickSnap().usbTx}</Text>
             </View>
-            <View class="absolute left-[123] top-[110] w-[109] h-[86] rounded-[16px] flex-col items-center justify-center gap-1" style={{bgColor:"#001419"}}>
-              <Image class="w-[30] h-[30]" src="channel.png"/>
-              <Text class="text-base text-white">{t("channel")}</Text>
+            <View class="absolute left-[123] top-[132] w-[109] h-[64] rounded-[16px] flex-col justify-center px-3 gap-1" style={{bgColor:"#101924"}}>
+              <Text class="text-sm font-bold text-white">{quickSnap().ramLine}</Text>
+              <Text class="text-xs" style={{textColor:blue}}>{quickSnap().psramLine}</Text>
+              <Text class="text-xs" style={{textColor:"#50e0e1"}}>{quickSnap().upLine}</Text>
             </View>
-            <View class="absolute left-[8] top-[202] w-[224] h-[56] rounded-[16px] flex-col justify-center px-3 gap-1" style={{bgColor:"#001810"}}>
-              <View class="w-full justify-between items-center">
+            <View class="absolute left-[8] top-[202] w-[224] h-[58] rounded-[16px] flex-col justify-center px-3 gap-1" style={{bgColor:"#001810"}}>
+              <View class="flex-row w-full justify-between items-center">
                 <Text class="text-base text-white">{t("power")}</Text>
-                <Text class="text-base font-bold" style={{textColor:green}}>{level()<0?"—":"≈"+level()+"%"}</Text>
+                <Text class="text-sm font-bold" style={{textColor:green}}>{quickSnap().batLine}</Text>
               </View>
               <View class="w-[200] h-[5] rounded-[3px]" style={{bgColor:"#113b31"}}>
                 <View class="h-[5] rounded-[3px]" style={{width:Math.max(0,level())*2,bgColor:green}}/>
@@ -578,11 +629,22 @@ export default function Launcher() {
             </View>
           </Show>
           <Show when={scene()==="settings"}>
-            <For each={["network","language","flow","scanDuration","clock"]}>{(key,i)=>
+            <For each={["language","flow","scanDuration","chanHop","clock"]}>{(key,i)=>
               <View class="absolute left-[8] w-[224] h-[43] rounded-xl items-center px-3 gap-2" style={{insetT:TOP+i()*47,bgColor:"#10151c"}}>
-                <Image class="w-[21] h-[21]" src={["wifi.png","language.png","swipe.png","dual.png","clock.png"][i()]}/>
+                <Image class="w-[21] h-[21]" src={["language.png","swipe.png","dual.png","channel.png","clock.png"][i()]}/>
                 <Text class="text-sm font-bold text-white">{t(key)}</Text>
-                <Text class="absolute right-[12] text-sm" style={{textColor:blue}}>{i()===0?"›":i()===1?t("switchLanguage"):i()===2?t(shortSwipe()?"short":"normal"):i()===3?scanDur()+t("secUnit"):clock()}</Text>
+                <Show when={i()<4}>
+                  <Text class="absolute right-[12] text-sm" style={{textColor:i()===3?(chanHop()?green:gray):blue}}>{i()===0?t("switchLanguage"):i()===1?t(shortSwipe()?"short":"normal"):i()===2?scanDur()+t("secUnit"):t(chanHop()?"enabled":"disabled")}</Text>
+                </Show>
+                <Show when={i()===4}>
+                  <Text class="absolute right-[94] text-sm" style={{textColor:"#50e0e1"}}>{clock()}</Text>
+                  <View class="absolute right-[52] w-[38] h-[24] rounded-[6px] items-center justify-center" style={{bgColor:"#182230"}}>
+                    <Text class="text-sm" style={{textColor:blue}}>+1h</Text>
+                  </View>
+                  <View class="absolute right-[10] w-[38] h-[24] rounded-[6px] items-center justify-center" style={{bgColor:"#182230"}}>
+                    <Text class="text-sm" style={{textColor:blue}}>+1m</Text>
+                  </View>
+                </Show>
               </View>
             }</For>
           </Show>

@@ -3,7 +3,8 @@ interface Link {
   ip:string; gateway?:string; mask:string;
 }
 interface Stats {
-  usb:boolean; ble:boolean; revision:number; rx:number; syncs:number; internal:number; psram:number;
+  usb:boolean; ble:boolean; revision:number; rx:number; tx?:number; syncs:number; logSeq?:number; internal:number; psram:number;
+  serialLog?:any[];
   fix?:{lat:number;lon:number;sat:number;utc:string;alt?:number};
 }
 interface Preview {
@@ -30,5 +31,6 @@ export function preview(clock:{
   bleCmd?:number,bleTarget?:string,bleDuration?:number,bleActive?:number,ble?:any,
   capCmd?:number,capMode?:number,capDuration?:number,capChannel?:number,capTarget?:string,capture?:any,
   lanCmd?:number,lanTarget?:string,lan?:any,
-  detectCmd?:number,detect?:any
+  detectCmd?:number,detect?:any,
+  consoleCmd?:number,clockBase?:number
 },changeLanguage:()=>void):Preview;

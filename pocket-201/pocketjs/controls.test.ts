@@ -95,14 +95,14 @@ for (const language of [0,1]) {
     const y=hit.y<296?hit.y:hit.y-296+48-ui.offset;
     return ui.tap(hit.x+hit.w/2,y+hit.h/2);
   }
-  assert.equal(tiles.length,15);
+  assert.equal(tiles.length,14);
+  assert.ok(!tiles.some(t=>t.key==="gps"));
   assert.equal(tiles[0].key,"wifi");
   assert.equal(words.wifi[0],"Wi-Fi Scan");
   for(const tile of tiles) {
     ui.enter(tile.key);
     draw();
     if(tile.key!=="wifi" && tile.key!=="dual" && tile.key!=="clients") assert.ok(!actions().some(a=>/^(detail|start|beacon|cell|record)/.test(a)));
-    if(["gps"].includes(tile.key)) assert.deepEqual(actions(),["back","home"]);
     if(tile.key==="capture") assert.ok(actions().includes("capStart") && actions().includes("capMode:0") && actions().includes("go:captureOptions"));
     if(tile.key==="ble") assert.deepEqual(actions(),["bleStart","go:bleOptions"]);
     if(tile.key==="motion") assert.ok(actions().includes("csiMode:passive") && actions().includes("csiMode:selftest") && actions().includes("go:motionTargets"));
@@ -115,6 +115,12 @@ for (const language of [0,1]) {
     if(tile.key==="wifi") assert.deepEqual(actions(),["startScan","go:wifiOptions"]);
     ui.leave();
   }
+  ui.enter("tools");draw();
+  assert.ok(actions().includes("go:gps"));
+  assert.equal(tap("go:gps"),"pushNested");draw();
+  assert.equal(ui.id,"gps");
+  assert.deepEqual(actions(),["back","home"]);
+  ui.leave();
   ui.enter("wifi");
   draw();
   assert.equal(tap("go:wifiOptions"),"pushNested");draw();
@@ -171,28 +177,29 @@ for (const language of [0,1]) {
   assert.equal(board.scanTarget,manyAps[0].bssid);
   board.scanCmd=0;
   assert.deepEqual(tap("connectAp"),{reconnect:manyAps[0].ssid});
+  assert.ok(!actions().includes("go:apPackets") && !actions().includes("go:apProbes"));
   for(const [toolAction,routeId,startAction,modeId] of [
     ["go:apStations","apStations","startStations",4],
-    ["go:apPackets","apPackets","startPackets",5],
     ["go:apRaw","apRaw","startRaw",6],
-    ["go:apProbes","apProbes","startProbes",7],
   ] as const) {
     assert.equal(tap(toolAction),"pushNested");
     assert.equal(board.scanCmd,modeId);
     board.scanCmd=0;
     draw();
     assert.equal(ui.id,routeId);
+    if(routeId==="apRaw") assert.equal(ui.limit,0);
     assert.ok(actions().includes("stopScan"));
     tap("stopScan");
     assert.equal(board.scanCmd,2);
     board.scanCmd=0;
-    board.scan={version:modeId+5,active:false,mode:0,elapsed:0,progress:0,duration:30,channel:36,apCount:12,pps:0,peakPps:0,totalPkts:0,mgmtPkts:0,ctrlPkts:0,dataPkts:0,targetPkts:0,stations:[],probes:[]};
+    board.scan={version:modeId+5,active:false,mode:0,elapsed:0,progress:0,duration:30,channel:36,apCount:12,pps:0,peakPps:0,totalPkts:0,mgmtPkts:0,ctrlPkts:0,dataPkts:0,targetPkts:0,targetPps:0,stations:[],probes:[]};
     draw();
     assert.ok(actions().includes(startAction));
+    if(routeId==="apRaw") assert.ok(actions().includes("apRawChannel") && actions().includes("apRawCapture"));
     tap(startAction);
     assert.equal(board.scanCmd,modeId);
     board.scanCmd=0;
-    board.scan={version:modeId+10,active:true,mode:modeId,elapsed:2,progress:0.1,duration:30,channel:36,apCount:12,pps:9,peakPps:9,totalPkts:18,mgmtPkts:10,ctrlPkts:3,dataPkts:5,targetPkts:7,
+    board.scan={version:modeId+10,active:true,mode:modeId,elapsed:2,progress:0.1,duration:30,channel:36,apCount:12,pps:9,peakPps:9,totalPkts:18,mgmtPkts:10,ctrlPkts:3,dataPkts:5,targetPkts:7,targetPps:4,
       stations:[{ap:manyAps[0].bssid,mac:"11:22:33:44:55:66",rssi:-50,frames:6}],probes:[{ssid:"GuestWiFi",mac:"22:33:44:55:66:77",rssi:-62,count:2}]};
     draw();
     assert.ok(actions().includes("stopScan"));
@@ -210,6 +217,29 @@ for (const language of [0,1]) {
     draw();
     assert.equal(ui.id,"apDetail");
   }
+  assert.equal(tap("go:apRaw"),"pushNested");
+  assert.equal(board.scanCmd,6);
+  board.scanCmd=0;
+  board.scan={...board.scan,version:99,active:false,mode:0,pps:0,peakPps:75,totalPkts:120,mgmtPkts:20,ctrlPkts:15,dataPkts:85,targetPkts:20,targetPps:0};
+  draw();
+  assert.equal(tap("apRawChannel"),"pushNested");
+  draw();
+  assert.equal(ui.id,"channel");
+  assert.ok(actions().includes("toggleHop"));
+  ui.back();draw();
+  assert.equal(ui.id,"apRaw");
+  assert.equal(tap("apRawCapture"),"pushNested");
+  draw();
+  assert.equal(ui.id,"capture");
+  tap("capStart");
+  assert.equal(board.capTarget,manyAps[0].bssid);
+  assert.equal(board.capChannel,manyAps[0].channel);
+  board.capCmd=0;
+  board.capture={...board.capture,active:false};
+  ui.back();draw();
+  assert.equal(ui.id,"apRaw");
+  ui.back();draw();
+  assert.equal(ui.id,"apDetail");
   ui.back();draw();
   tap("go:wifiOptions");draw();
   tap("clearScan");
@@ -483,7 +513,7 @@ assert.ok(spCoarse.value < 0);
     scan: {
       version: 1, active: false, mode: 0, elapsed: 15, progress: 1, duration: 15, channel: 6, apCount: 1,
       pps: 0, peakPps: 0, totalPkts: 0, mgmtPkts: 0, ctrlPkts: 0, dataPkts: 0, targetPkts: 0,
-      aps: [{ bssid: "AA:BB:CC:DD:EE:01", ssid: "TestRouter", channel: 6, band: "2.4G", rssi: -52, auth: "WPA2", selected: false, frames: 12, stations: 1 }],
+      aps: [{ bssid: "AA:BB:CC:DD:EE:01", ssid: "TestRouter", channel: 6, band: "2.4G", rssi: -52, auth: "WPA2", selected: true, frames: 12, stations: 1 }],
       stations: [], probes: []
     }
   };
@@ -495,7 +525,7 @@ assert.ok(spCoarse.value < 0);
   };
   simUi.enter("wifi"); simUi.tick(true, false);
   simTap("ap:0"); simUi.tick(true, false);
-  simTap("go:apRaw");
+  simTap("go:markedMonitor");
   assert.ok(simUi.tick(true, false) instanceof ArrayBuffer);
   assert.ok(simUi.limit > 80);
 
@@ -511,7 +541,7 @@ assert.ok(spCoarse.value < 0);
     else if (frame === 21) { flinging = false; }
 
     if (frame % 4 === 0) {
-      simBoard.scan = { ...simBoard.scan, version: 2 + frame, active: true, mode: 6, elapsed: 2, pps: 20 + frame, totalPkts: 50 + frame * 3 };
+      simBoard.scan = { ...simBoard.scan, version: 2 + frame, active: true, mode: 9, elapsed: 2, pps: 20 + frame, totalPkts: 50 + frame * 3 };
     }
     if (!flinging && axis !== "list" && scrollHold > 0) scrollHold = Math.max(0, scrollHold - dt);
 
@@ -540,9 +570,9 @@ assert.ok(spCoarse.value < 0);
   const saved = Math.min(180, simUi.limit);
   assert.ok(saved > 60);
   simUi.offset = saved;
-  assert.equal(simTap("go:apProbes"), "pushNested");
+  assert.equal(simTap("go:apRaw"), "pushNested");
   assert.ok(simUi.tick(true, false, true) instanceof ArrayBuffer);
-  assert.equal(simUi.id, "apProbes");
+  assert.equal(simUi.id, "apRaw");
   assert.equal(simUi.limit, 0);
   simUi.back();
   const restore = simUi.offset;
@@ -1156,6 +1186,159 @@ assert.equal(spCoarse.active, false);
   eTap("detectClear");
   assert.equal(elevBoard.detectCmd, 3);
   elevBoard.detectCmd = 0;
+
+  // Humanized Associated Stations: clients & apStations -> stationDetail -> staTrack / staCapture.
+  elevBoard.lan = {
+    ...elevBoard.lan, version: 10, scanning: false, pingActive: false,
+    hosts: [
+      { ip: "192.168.1.42", mac: "D0:CF:13:01:02:03", vendor: "Espressif", flags: 0 },
+    ]
+  };
+  elevBoard.scan = {
+    ...elevBoard.scan,
+    version: 20, active: false, mode: 0, channel: 36,
+    aps: [
+      { bssid: "50:00:00:00:00:01", ssid: "Lab5G", channel: 36, band: "5G", rssi: -48, auth: "WPA2", selected: false, frames: 20, stations: 2 }
+    ],
+    stations: [
+      { ap: "50:00:00:00:00:01", mac: "D0:CF:13:01:02:03", rssi: -46, frames: 28, vendor: "Espressif", priv: false },
+      { ap: "50:00:00:00:00:01", mac: "DA:11:22:33:44:55", rssi: -68, frames: 6, vendor: "", priv: true },
+    ]
+  };
+  eUi.enter("clients");
+  assert.ok(eUi.tick(true, false, true) instanceof ArrayBuffer);
+  eTap("clientsTab:sta");
+  assert.ok(eUi.tick(true, false, true) instanceof ArrayBuffer);
+  assert.ok(eUi.actions.some(a => a.action === "staRow:0") && eUi.actions.some(a => a.action === "staRow:1"));
+  assert.equal(eTap("staRow:0"), "pushNested");
+  assert.ok(eUi.tick(true, false) instanceof ArrayBuffer);
+  assert.equal(eUi.id, "stationDetail");
+  assert.equal(eUi.limit, 0);
+  assert.ok(eUi.actions.some(a => a.action === "staTrack") && eUi.actions.some(a => a.action === "staCapture"));
+  assert.equal(eTap("staTrack"), "pushNested");
+  assert.equal(eUi.id, "signal");
+  assert.equal(elevBoard.scanCmd, 11);
+  assert.equal(elevBoard.scanTarget, "D0:CF:13:01:02:03");
+  assert.equal(elevBoard.scanChannel, 36);
+  elevBoard.scanCmd = 0;
+  elevBoard.scan = { ...elevBoard.scan, version: 21, active: true, mode: 11, elapsed: 2, targetRssi: -43 };
+  assert.ok(eUi.tick(true, false) instanceof ArrayBuffer);
+  assert.equal(eUi.back(), "popNested");
+  assert.equal(elevBoard.scanCmd, 2);
+  elevBoard.scanCmd = 0;
+  elevBoard.scan = { ...elevBoard.scan, version: 22, active: false, mode: 0 };
+  assert.ok(eUi.tick(true, false) instanceof ArrayBuffer);
+  assert.equal(eUi.id, "stationDetail");
+  assert.equal(eTap("staCapture"), "pushNested");
+  assert.ok(eUi.tick(true, false) instanceof ArrayBuffer);
+  assert.equal(eUi.id, "capture");
+  eTap("capStart");
+  assert.equal(elevBoard.capCmd, 1);
+  assert.equal(elevBoard.capTarget, "D0:CF:13:01:02:03");
+  assert.equal(elevBoard.capChannel, 36);
+  elevBoard.capCmd = 0;
+  assert.equal(eUi.back(), "popNested");
+  eUi.leave();
+
+  // Direct AP -> apStations -> stationDetail path also exposes clickable staRow actions.
+  eUi.enter("wifi");
+  assert.ok(eUi.tick(true, false, true) instanceof ArrayBuffer);
+  assert.equal(eTap("ap:0"), "pushNested");
+  assert.ok(eUi.tick(true, false) instanceof ArrayBuffer);
+  assert.equal(eTap("go:apStations"), "pushNested");
+  assert.equal(elevBoard.scanCmd, 4);
+  elevBoard.scanCmd = 0;
+  elevBoard.scan = { ...elevBoard.scan, version: 23, active: false, mode: 0 };
+  assert.ok(eUi.tick(true, false, true) instanceof ArrayBuffer);
+  assert.ok(eUi.actions.some(a => a.action === "staRow:0"));
+  assert.equal(eTap("staRow:0"), "pushNested");
+  assert.ok(eUi.tick(true, false) instanceof ArrayBuffer);
+  assert.equal(eUi.id, "stationDetail");
+  eUi.leave();
+
+  // Humanized Probe Requests: wildcard vs directed classification, filter pills, probeDetail -> probeTrack / probeCapture.
+  elevBoard.scan = {
+    ...elevBoard.scan,
+    version: 24, active: false, mode: 0, channel: 6,
+    probes: [
+      { ssid: "* AA:11:22:33:44:55", mac: "DA:11:22:33:44:55", rssi: -68, count: 4, wild: true, vendor: "", priv: true },
+      { ssid: "Lab5G", mac: "D0:CF:13:01:02:03", rssi: -47, count: 3, wild: false, vendor: "Espressif", priv: false },
+    ]
+  };
+  eUi.enter("clients");
+  assert.ok(eUi.tick(true, false, true) instanceof ArrayBuffer);
+  eTap("clientsTab:probe");
+  assert.ok(eUi.tick(true, false, true) instanceof ArrayBuffer);
+  assert.ok(eUi.actions.some(a => a.action === "probeFilter:named") && eUi.actions.some(a => a.action === "probeRow:1"));
+  eTap("probeFilter:named");
+  assert.ok(eUi.tick(true, false, true) instanceof ArrayBuffer);
+  assert.ok(eUi.actions.some(a => a.action === "probeRow:0") && !eUi.actions.some(a => a.action === "probeRow:1"));
+  assert.equal(eTap("probeRow:0"), "pushNested");
+  assert.ok(eUi.tick(true, false) instanceof ArrayBuffer);
+  assert.equal(eUi.id, "probeDetail");
+  assert.equal(eUi.limit, 0);
+  assert.ok(eUi.actions.some(a => a.action === "probeTrack") && eUi.actions.some(a => a.action === "probeCapture"));
+  assert.equal(eTap("probeTrack"), "pushNested");
+  assert.equal(eUi.id, "signal");
+  assert.equal(elevBoard.scanCmd, 11);
+  assert.equal(elevBoard.scanTarget, "D0:CF:13:01:02:03");
+  elevBoard.scanCmd = 0;
+  elevBoard.scan = { ...elevBoard.scan, version: 25, active: true, mode: 11, elapsed: 2, targetRssi: -44 };
+  assert.ok(eUi.tick(true, false) instanceof ArrayBuffer);
+  assert.equal(eUi.back(), "popNested");
+  assert.equal(elevBoard.scanCmd, 2);
+  elevBoard.scanCmd = 0;
+  elevBoard.scan = { ...elevBoard.scan, version: 26, active: false, mode: 0 };
+  assert.ok(eUi.tick(true, false) instanceof ArrayBuffer);
+  assert.equal(eTap("probeCapture"), "pushNested");
+  assert.ok(eUi.tick(true, false) instanceof ArrayBuffer);
+  assert.equal(eUi.id, "capture");
+  eTap("capStart");
+  assert.equal(elevBoard.capCmd, 1);
+  assert.equal(elevBoard.capMode, 2);
+  assert.equal(elevBoard.capTarget, "D0:CF:13:01:02:03");
+  elevBoard.capCmd = 0;
+  eUi.leave();
+
+  // Upgraded Console: full activity events + USB serial log + interactive detail/send/clear + clockBase/uptime timestamps.
+  elevBoard.clockBase = 13 * 3600 + 45 * 60;
+  elevBoard.consoleCmd = 0;
+  elevBoard.stats = {
+    ...(elevBoard.stats || {}),
+    ble: true, revision: 100, usb: true, rx: 128, tx: 256, syncs: 2,
+    internal: 40000, psram: 1500000,
+    serialLog: [
+      { sec: 18, dir: "R", text: "PING" },
+      { sec: 18, dir: "T", text: "C5 PONG" },
+    ]
+  };
+  eUi.enter("console");
+  assert.ok(eUi.tick(true, false, true) instanceof ArrayBuffer);
+  assert.ok(eUi.actions.some(a => a.action === "consoleTab:usb") && eUi.actions.some(a => a.action === "logRow:0"));
+  assert.equal(eTap("logRow:0"), "pushNested");
+  assert.ok(eUi.tick(true, false) instanceof ArrayBuffer);
+  assert.equal(eUi.id, "consoleDetail");
+  assert.equal(eUi.limit, 0);
+  eUi.back();
+  assert.ok(eUi.tick(true, false, true) instanceof ArrayBuffer);
+  eTap("consoleTab:usb");
+  elevBoard.clockBase = -1;
+  elevBoard.minute = -1;
+  assert.ok(eUi.tick(true, false, true) instanceof ArrayBuffer);
+  assert.ok(eUi.actions.some(a => a.action === "usbRow:0") && eUi.actions.some(a => a.action === "clearSerial"));
+  assert.equal(eTap("usbRow:0"), "pushNested");
+  assert.ok(eUi.tick(true, false) instanceof ArrayBuffer);
+  assert.equal(eUi.id, "consoleDetail");
+  eUi.back();
+  assert.ok(eUi.tick(true, false, true) instanceof ArrayBuffer);
+  eTap("consoleSend");
+  assert.equal(elevBoard.consoleCmd, 1);
+  elevBoard.consoleCmd = 0;
+  eTap("clearSerial");
+  assert.equal(elevBoard.consoleCmd, 2);
+  assert.ok(eUi.tick(true, false, true) instanceof ArrayBuffer);
+  assert.ok(!eUi.actions.some(a => a.action === "clearSerial"));
+  eUi.leave();
 }
 
 console.log("Controls and device data tests passed");

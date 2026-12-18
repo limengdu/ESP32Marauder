@@ -1204,7 +1204,7 @@ export function menuCanvas() {
     words[1] = bottom;
     words[2] = height;
   }
-  function layoutClients({ title, tab, running, ch, left, secUnit, progress, totalCount, scopeLabel, rows, t }) {
+  function layoutClients({ title, tab, running, ch, left, secUnit, progress, totalCount, scopeLabel, summaryText, probeFilter, probeTotal, probeNamed, rows, t }) {
     cursor = 3;
     hits = [];
     curBg = black;
@@ -1239,7 +1239,26 @@ export function menuCanvas() {
         icon("next", 221, pos + 15, gray);
         hits.push({ action: "go:clientsTargets", x, y: pos, w, h: 30 });
       }
-      pos += 36;
+      pos += 35;
+    } else {
+      box(x, pos, w, 26, panel, 8);
+      const pTabs = [
+        ["all", t("probeFilterAll") + (probeTotal ? " " + probeTotal : "")],
+        ["named", t("probeFilterNamed") + (probeNamed ? " " + probeNamed : "")],
+      ];
+      for (let i = 0; i < 2; i++) {
+        const tx = x + 3 + tabW * i;
+        const sel = (probeFilter || "all") === pTabs[i][0];
+        if (sel) box(tx, pos + 2, tabW - 3, 22, hover, 6);
+        text(pTabs[i][1], tx, pos + 13, tabW - 3, sel ? (i ? colors.aqua : white) : gray, 0, 0.5, sel ? hover : panel);
+        hits.push({ action: "probeFilter:" + pTabs[i][0], x: tx, y: pos, w: tabW, h: 26 });
+      }
+      pos += 30;
+    }
+    if (summaryText) {
+      box(x, pos, w, 22, panel, 7);
+      text(summaryText, x + 8, pos + 11, w - 16, colors.aqua, 0, 0, panel);
+      pos += 26;
     }
 
     const drawCompactRow = (item, ry, drawLine) => {
@@ -1252,33 +1271,46 @@ export function menuCanvas() {
       }
       const rssiStr = String(rssi);
       const rw = width(rssiStr);
-      text(rssiStr, x + w - 4 - rw, cy, rw, white, 1, 0);
-      const avail = w - 32 - rw - 10;
-      text(item.main, x + 32, cy - 8, avail, white, 1, 0);
-      text(item.sub, x + 32, cy + 9, avail, gray, 0, 0);
+      const hasArrow = Boolean(item.action);
+      const rightPad = hasArrow ? 20 : 4;
+      text(rssiStr, x + w - rightPad - rw, cy, rw, white, 1, 0);
+      if (hasArrow) {
+        icon("next", x + w - 8, cy, gray);
+        hits.push({ action: item.action, x, y: ry, w, h: 44 });
+      }
+      const avail = w - 32 - rw - rightPad - 8;
+      const mainFont = width(item.main, 1) > avail ? 0 : 1;
+      const mainCol = item.mainTone ? (colors[item.mainTone] || white) : white;
+      text(item.main, x + 32, cy - 8, avail, mainCol, mainFont, 0);
+      text(item.sub, x + 32, cy + 9, avail, item.subTone ? (colors[item.subTone] || gray) : gray, 0, 0);
       if (drawLine) box(x, ry + 43, w, 1, line);
     };
 
     let height = bottom - 48;
     if (running) {
-      box(x, pos, w, 58, panel, 10);
-      text(t("observing"), 17, pos + 15, 90, white, 0, 0, panel);
-      text("CH " + ch + " · " + left + secUnit, 110, pos + 15, 113, colors.aqua, 0, 1, panel);
-      box(17, pos + 27, 206, 5, hover, 2);
+      box(x, pos, w, 54, panel, 10);
+      text(t("observing"), 17, pos + 14, 90, white, 0, 0, panel);
+      text("CH " + ch + " · " + left + secUnit, 110, pos + 14, 113, colors.aqua, 0, 1, panel);
+      box(17, pos + 25, 206, 5, hover, 2);
       const pw = Math.round(206 * Math.max(0, Math.min(1, progress ?? 0)));
-      if (pw > 0) box(17, pos + 27, pw, 5, blue, 2);
-      text(t("foundAps"), 17, pos + 44, 110, gray, 0, 0, panel);
-      text(String(totalCount ?? 0), 130, pos + 44, 93, green, 1, 1, panel);
-      pos += 64;
-      const maxPrev = Math.min(rows.length, Math.floor((481 - pos) / 44));
+      if (pw > 0) box(17, pos + 25, pw, 5, blue, 2);
+      text(t("foundAps"), 17, pos + 41, 110, gray, 0, 0, panel);
+      text(String(totalCount ?? 0), 130, pos + 41, 93, green, 1, 1, panel);
+      pos += 58;
+      const maxPrev = Math.min(rows.length, Math.max(0, Math.floor((481 - pos) / 44)));
       for (let i = 0; i < maxPrev; i++) {
         drawCompactRow(rows[i], pos, i < maxPrev - 1);
         pos += 44;
       }
     } else if (!rows.length) {
-      text(t(tab === "sta" ? "noStations" : "noProbes"), x + 4, pos + 32, w - 8, gray, 0, 0.5, black);
-      const info = wrap(t(tab === "sta" ? "clientsAllNote" : "probesNote"), w - 8, 0);
-      info.slice(0, 2).forEach((ln, i) => text(ln, x + 4, pos + 64 + i * 16, w - 8, gray, 0, 0.5, black));
+      if (tab === "probe" && probeFilter === "named" && probeTotal > 0) {
+        const info = wrap(t("probeNoNamed"), w - 12, 0);
+        info.slice(0, 3).forEach((ln, i) => text(ln, x + 6, pos + 32 + i * 16, w - 12, gray, 0, 0.5, black));
+      } else {
+        text(t(tab === "sta" ? "noStations" : "noProbes"), x + 4, pos + 22, w - 8, gray, 0, 0.5, black);
+        const info = wrap(t(tab === "sta" ? "staEmptyHint" : "probeEmptyHint"), w - 12, 0);
+        info.slice(0, 3).forEach((ln, i) => text(ln, x + 6, pos + 48 + i * 16, w - 12, gray, 0, 0.5, black));
+      }
     } else {
       for (let i = 0; i < rows.length; i++) {
         if (pos + 44 > 3380) break;
@@ -1302,7 +1334,326 @@ export function menuCanvas() {
     words[1] = bottom;
     words[2] = height;
   }
-  function layoutChannelTraffic({ title, running, ch, fixCh, left, secUnit, progress, pps, total, mgmt, ctrl, data, markedCount, t }) {
+  function layoutApStations({ title, apName, ch, running, left, secUnit, progress, totalCount, summaryText, rows, t }) {
+    cursor = 3;
+    hits = [];
+    curBg = black;
+    view = "ap-stations";
+    bottom = 233;
+    icon("back", 36, 28);
+    icon("home", 204, 28, white);
+    if (width(title, 2) > 134) marquee(title, 53, 28, 134, white, 2, black);
+    else text(title, 53, 28, 134, white, 2, 0.5, black);
+    hits.push({ action: "back", x: 0, y: 0, w: 58, h: 48 });
+    hits.push({ action: "home", x: 182, y: 0, w: 58, h: 48 });
+    box(0, 47, 240, 1, line);
+
+    const x = 8, w = 224;
+    let pos = 300;
+    box(x, pos, w, 30, panel, 9);
+    const apFont = width(apName, 1) > 148 ? 0 : 1;
+    text(apName, x + 9, pos + 15, 148, white, apFont, 0, panel);
+    text("CH " + ch, x + 160, pos + 15, 56, colors.aqua, 0, 1, panel);
+    pos += 35;
+
+    if (running) {
+      box(x, pos, w, 54, panel, 10);
+      text(t("observing"), 17, pos + 14, 96, white, 0, 0, panel);
+      text("CH " + ch + " · " + left + secUnit, 114, pos + 14, 109, colors.aqua, 0, 1, panel);
+      box(17, pos + 25, 206, 5, hover, 2);
+      const pw = Math.round(206 * Math.max(0, Math.min(1, progress ?? 0)));
+      if (pw > 0) box(17, pos + 25, pw, 5, blue, 2);
+      text(t("stations"), 17, pos + 41, 110, gray, 0, 0, panel);
+      text(String(totalCount ?? 0), 130, pos + 41, 93, green, 1, 1, panel);
+      pos += 58;
+    }
+
+    if (summaryText) {
+      box(x, pos, w, 22, panel, 7);
+      text(summaryText, x + 8, pos + 11, w - 16, colors.aqua, 0, 0, panel);
+      pos += 26;
+    }
+
+    const drawStaRow = (item, ry, drawLine) => {
+      const cy = ry + 22;
+      const rssi = item.rssi ?? -90;
+      const tone = rssi > -60 ? green : rssi > -72 ? blue : orange;
+      for (let b = 0; b < 4; b++) {
+        const bh = [4, 7, 11, 15][b];
+        box(12 + 5 * b, cy + 7 - bh, 3, bh, rssi >= -90 + b * 11 ? tone : line);
+      }
+      const rssiStr = String(rssi);
+      const rw = width(rssiStr);
+      text(rssiStr, x + w - 20 - rw, cy, rw, white, 1, 0);
+      icon("next", x + w - 8, cy, gray);
+      const avail = w - 32 - rw - 28;
+      const mainFont = width(item.main, 1) > avail ? 0 : 1;
+      text(item.main, x + 32, cy - 8, avail, white, mainFont, 0);
+      text(item.sub, x + 32, cy + 9, avail, item.subTone ? (colors[item.subTone] || gray) : gray, 0, 0);
+      if (item.action) hits.push({ action: item.action, x, y: ry, w, h: 44 });
+      if (drawLine) box(x, ry + 43, w, 1, line);
+    };
+
+    let height = bottom - 48;
+    if (running) {
+      const maxPrev = Math.min(rows.length, Math.max(0, Math.floor((481 - pos) / 44)));
+      for (let i = 0; i < maxPrev; i++) {
+        drawStaRow(rows[i], pos, i < maxPrev - 1);
+        pos += 44;
+      }
+    } else if (!rows.length) {
+      text(t("noStations"), x + 4, pos + 24, w - 8, gray, 0, 0.5, black);
+      const info = wrap(t("staEmptyHint"), w - 12, 0);
+      info.slice(0, 3).forEach((ln, i) => text(ln, x + 6, pos + 52 + i * 16, w - 12, gray, 0, 0.5, black));
+    } else {
+      for (let i = 0; i < rows.length; i++) {
+        if (pos + 44 > 3380) break;
+        drawStaRow(rows[i], pos, i < rows.length - 1);
+        pos += 44;
+      }
+      height = pos - 296 + 4;
+    }
+
+    box(0, 233, 240, 1, line);
+    const btnAction = running ? "stopScan" : "startStations";
+    const btnLbl = t(running ? "stopObserve" : "scanStations");
+    const bPaper = running ? 0x4106 : blue, bCol = running ? pink : ink;
+    box(20, 240, 200, 40, bPaper, 10 | 64 | 128);
+    text(btnLbl, 20, 260, 200, bCol, width(btnLbl) > 180 ? 0 : 1, 0.5, bPaper);
+    hits.push({ action: btnAction, x: 20, y: 240, w: 200, h: 40 });
+
+    height = Math.min(3200, Math.max(bottom - 48, Math.ceil(height)));
+    limit = Math.max(0, height - bottom + 48);
+    words[0] = cursor;
+    words[1] = bottom;
+    words[2] = height;
+  }
+  function layoutStationDetail({ title, identity, isPriv, addrLabel, mac, apLabel, ch, lanIp, rssi, proximity, proxTone, activity, actTone, frames, t }) {
+    cursor = 3;
+    hits = [];
+    curBg = black;
+    view = "station-detail";
+    bottom = 233;
+    icon("back", 36, 28);
+    icon("home", 204, 28, white);
+    if (width(title, 2) > 134) marquee(title, 53, 28, 134, white, 2, black);
+    else text(title, 53, 28, 134, white, 2, 0.5, black);
+    hits.push({ action: "back", x: 0, y: 0, w: 58, h: 48 });
+    hits.push({ action: "home", x: 182, y: 0, w: 58, h: 48 });
+    box(0, 47, 240, 1, line);
+
+    const x = 8, w = 224;
+    let pos = 300;
+    box(x, pos, w, 106, panel, 10);
+    const rssiStr = rssi + " dBm";
+    const rw = width(rssiStr, 1);
+    const idFont = width(identity, 1) > (w - 24 - rw) ? 0 : 1;
+    text(identity, x + 9, pos + 16, w - 24 - rw, white, idFont, 0, panel);
+    text(rssiStr, x + w - 9 - rw, pos + 16, rw, colors[proxTone] || green, 1, 1, panel);
+    text(addrLabel, x + 9, pos + 36, 94, isPriv ? orange : colors.aqua, 0, 0, panel);
+    text(mac, x + 106, pos + 36, w - 115, gray, 0, 1, panel);
+    box(x + 8, pos + 51, w - 16, 1, line);
+    text(t("staBelongsTo"), x + 9, pos + 68, 72, gray, 0, 0, panel);
+    const apTxt = apLabel + " · CH " + ch;
+    text(apTxt, x + 84, pos + 68, w - 93, white, 0, 1, panel);
+    if (lanIp) {
+      text(t("staLanIp"), x + 9, pos + 90, 72, gray, 0, 0, panel);
+      text(lanIp, x + 84, pos + 90, w - 93, colors.aqua, 1, 1, panel);
+    } else {
+      text(t("frames"), x + 9, pos + 90, 72, gray, 0, 0, panel);
+      text(String(frames ?? 0), x + 84, pos + 90, w - 93, white, 1, 1, panel);
+    }
+    pos += 112;
+
+    const halfW = 109;
+    box(x, pos, halfW, 64, panel, 10);
+    text(t("staProximity"), x + 9, pos + 14, halfW - 18, gray, 0, 0, panel);
+    const proxFont = width(proximity, 1) > (halfW - 18) ? 0 : 1;
+    text(proximity, x + 9, pos + 38, halfW - 18, colors[proxTone] || green, proxFont, 0, panel);
+
+    box(x + 115, pos, halfW, 64, panel, 10);
+    text(t("staActivity"), x + 124, pos + 14, halfW - 18, gray, 0, 0, panel);
+    const actFont = width(activity, 1) > (halfW - 18) ? 0 : 1;
+    text(activity, x + 124, pos + 36, halfW - 18, colors[actTone] || white, actFont, 0, panel);
+    text((frames ?? 0) + " pkts", x + 124, pos + 53, halfW - 18, gray, 0, 0, panel);
+
+    box(0, 233, 240, 1, line);
+    const tLbl = t("staTrackBtn");
+    box(20, 240, 104, 40, blue, 10 | 64);
+    text(tLbl, 20, 260, 104, ink, width(tLbl) > 94 ? 0 : 1, 0.5, blue);
+    hits.push({ action: "staTrack", x: 20, y: 240, w: 104, h: 40 });
+
+    const cLbl = t("staCapBtn");
+    box(130, 240, 90, 40, hover, 10 | 128);
+    text(cLbl, 130, 260, 90, white, width(cLbl) > 80 ? 0 : 1, 0.5, hover);
+    hits.push({ action: "staCapture", x: 130, y: 240, w: 90, h: 40 });
+
+    limit = 0;
+    words[0] = cursor;
+    words[1] = bottom;
+    words[2] = bottom - 48;
+  }
+  function layoutProbeDetail({ title, isWild, ssid, identity, isPriv, addrLabel, mac, kindLabel, kindTone, lanIp, rssi, proximity, proxTone, count, t }) {
+    cursor = 3;
+    hits = [];
+    curBg = black;
+    view = "probe-detail";
+    bottom = 233;
+    icon("back", 36, 28);
+    icon("home", 204, 28, white);
+    if (width(title, 2) > 134) marquee(title, 53, 28, 134, white, 2, black);
+    else text(title, 53, 28, 134, white, 2, 0.5, black);
+    hits.push({ action: "back", x: 0, y: 0, w: 58, h: 48 });
+    hits.push({ action: "home", x: 182, y: 0, w: 58, h: 48 });
+    box(0, 47, 240, 1, line);
+
+    const x = 8, w = 224;
+    let pos = 300;
+    box(x, pos, w, 106, panel, 10);
+    const rssiStr = rssi + " dBm";
+    const rw = width(rssiStr, 1);
+    const headTxt = isWild ? identity : ssid;
+    const idFont = width(headTxt, 1) > (w - 24 - rw) ? 0 : 1;
+    text(headTxt, x + 9, pos + 16, w - 24 - rw, isWild ? white : colors.aqua, idFont, 0, panel);
+    text(rssiStr, x + w - 9 - rw, pos + 16, rw, colors[proxTone] || green, 1, 1, panel);
+    text(addrLabel, x + 9, pos + 36, 94, isPriv ? orange : colors.aqua, 0, 0, panel);
+    text(mac, x + 106, pos + 36, w - 115, gray, 0, 1, panel);
+    box(x + 8, pos + 51, w - 16, 1, line);
+    text(t("probeKindLbl"), x + 9, pos + 68, 72, gray, 0, 0, panel);
+    text(kindLabel, x + 84, pos + 68, w - 93, colors[kindTone] || white, 0, 1, panel);
+    text(lanIp ? t("staLanIp") : t("probeDevLbl"), x + 9, pos + 90, 72, gray, 0, 0, panel);
+    const devTxt = lanIp ? lanIp : identity;
+    text(devTxt, x + 84, pos + 90, w - 93, lanIp ? colors.aqua : white, width(devTxt, 1) > (w - 93) ? 0 : 1, 1, panel);
+    pos += 112;
+
+    const halfW = 109;
+    box(x, pos, halfW, 64, panel, 10);
+    text(t("staProximity"), x + 9, pos + 14, halfW - 18, gray, 0, 0, panel);
+    const proxFont = width(proximity, 1) > (halfW - 18) ? 0 : 1;
+    text(proximity, x + 9, pos + 38, halfW - 18, colors[proxTone] || green, proxFont, 0, panel);
+
+    box(x + 115, pos, halfW, 64, panel, 10);
+    text(t("probeHitsLbl"), x + 124, pos + 14, halfW - 18, gray, 0, 0, panel);
+    text(count + t("probeHitsUnit"), x + 124, pos + 38, halfW - 18, colors.aqua, 1, 0, panel);
+
+    box(0, 233, 240, 1, line);
+    const tLbl = t("staTrackBtn");
+    box(20, 240, 104, 40, blue, 10 | 64);
+    text(tLbl, 20, 260, 104, ink, width(tLbl) > 94 ? 0 : 1, 0.5, blue);
+    hits.push({ action: "probeTrack", x: 20, y: 240, w: 104, h: 40 });
+
+    const cLbl = t("staCapBtn");
+    box(130, 240, 90, 40, hover, 10 | 128);
+    text(cLbl, 130, 260, 90, white, width(cLbl) > 80 ? 0 : 1, 0.5, hover);
+    hits.push({ action: "probeCapture", x: 130, y: 240, w: 90, h: 40 });
+
+    limit = 0;
+    words[0] = cursor;
+    words[1] = bottom;
+    words[2] = bottom - 48;
+  }
+  function drawFrameMixBar(bx, by, bw, mgmt, ctrl, data, total, t) {
+    text(t("rawFrameMix"), bx, by + 11, bw - 74, gray, 0, 0, panel);
+    text(total + " " + t("capPkts"), bx + bw - 72, by + 11, 72, white, 0, 1, panel);
+    const barY = by + 20;
+    if (total > 0) {
+      const mw = Math.round(bw * mgmt / total);
+      const cw = Math.round(bw * ctrl / total);
+      const dw = Math.max(0, bw - mw - cw);
+      if (mw > 0) box(bx, barY, mw, 7, orange, 2);
+      if (cw > 0) box(bx + mw, barY, cw, 7, blue, 2);
+      if (dw > 0) box(bx + mw + cw, barY, dw, 7, green, 2);
+    } else {
+      box(bx, barY, bw, 7, hover, 3);
+    }
+    const mp = total ? Math.round(mgmt * 100 / total) : 0;
+    const cp = total ? Math.round(ctrl * 100 / total) : 0;
+    const dp = total ? Math.max(0, 100 - mp - cp) : 0;
+    const colW = Math.floor(bw / 3);
+    text(t("rawMgmtShort") + " " + mp + "%", bx, by + 36, colW, orange, 0, 0, panel);
+    text(t("rawCtrlShort") + " " + cp + "%", bx + colW, by + 36, colW, blue, 0, 0.5, panel);
+    text(t("rawDataShort") + " " + dp + "%", bx + colW * 2, by + 36, bw - colW * 2, green, 0, 1, panel);
+  }
+  function layoutApTraffic({ title, apName, ch, running, left, secUnit, progress, pps, peak, targetPps, total, mgmt, ctrl, data, targetPkts, verdict, verdictTone, seriesData, t }) {
+    cursor = 3;
+    hits = [];
+    curBg = black;
+    view = "ap-traffic";
+    bottom = 233;
+    icon("back", 36, 28);
+    icon("home", 204, 28, white);
+    if (width(title, 2) > 134) marquee(title, 53, 28, 134, white, 2, black);
+    else text(title, 53, 28, 134, white, 2, 0.5, black);
+    hits.push({ action: "back", x: 0, y: 0, w: 58, h: 48 });
+    hits.push({ action: "home", x: 182, y: 0, w: 58, h: 48 });
+    box(0, 47, 240, 1, line);
+
+    const x = 8, w = 224;
+    let pos = 300;
+    box(x, pos, w, 30, panel, 9);
+    text(verdict, x + 9, pos + 15, 92, colors[verdictTone] || gray, 0, 0, panel);
+    const rightTxt = running ? ("CH " + ch + " · " + left + secUnit) : (apName + " · CH " + ch);
+    text(rightTxt, x + 102, pos + 15, w - 111, colors.aqua, 0, 1, panel);
+    if (running) {
+      box(x + 8, pos + 26, w - 16, 2, hover, 1);
+      const pw = Math.round((w - 16) * Math.max(0, Math.min(1, progress ?? 0)));
+      if (pw > 0) box(x + 8, pos + 26, pw, 2, colors.aqua, 1);
+    }
+    pos += 34;
+
+    box(x, pos, w, 68, panel, 10);
+    text(pps + "/s", x + 9, pos + 13, 62, blue, 1, 0, panel);
+    text(t("rawTargetRate") + " " + targetPps + "/s", x + 74, pos + 13, 76, green, 0, 0.5, panel);
+    text(t("peakRate") + " " + peak + "/s", x + 152, pos + 13, 63, gray, 0, 1, panel);
+    options = { series: seriesData || [], seriesMax: Math.max(20, peak || 0, pps || 0) };
+    series(x + 8, pos + 25, w - 16, 36);
+    pos += 72;
+
+    box(x, pos, w, 74, panel, 10);
+    drawFrameMixBar(x + 8, pos, w - 16, mgmt, ctrl, data, total, t);
+    box(x + 8, pos + 44, w - 16, 1, line);
+    const tgtPct = total ? Math.min(100, Math.round(targetPkts * 100 / total)) : 0;
+    const othPct = total ? Math.max(0, 100 - tgtPct) : 0;
+    text(t("rawThisAp") + " " + tgtPct + "%", x + 8, pos + 54, 102, colors.aqua, 0, 0, panel);
+    const othTone = (total >= 30 && othPct >= 65) ? orange : gray;
+    text(t("rawOthers") + " " + othPct + "%", x + 112, pos + 54, 104, othTone, 0, 1, panel);
+    const shareW = w - 16;
+    box(x + 8, pos + 63, shareW, 6, hover, 3);
+    if (total > 0) {
+      const tw = Math.round(shareW * tgtPct / 100);
+      if (tw > 0) box(x + 8, pos + 63, tw, 6, colors.aqua, 2);
+      if (shareW - tw > 0) box(x + 8 + tw, pos + 63, shareW - tw, 6, (total >= 30 && othPct >= 65) ? orange : line, 2);
+    }
+
+    box(0, 233, 240, 1, line);
+    if (running) {
+      const bLbl = t("stopObserve");
+      box(20, 240, 200, 40, 0x4106, 10 | 64 | 128);
+      text(bLbl, 20, 260, 200, pink, width(bLbl) > 180 ? 0 : 1, 0.5, 0x4106);
+      hits.push({ action: "stopScan", x: 20, y: 240, w: 200, h: 40 });
+    } else {
+      const sLbl = t("startRaw");
+      box(20, 240, 94, 40, blue, 10 | 64);
+      text(sLbl, 20, 260, 94, ink, width(sLbl) > 84 ? 0 : 1, 0.5, blue);
+      hits.push({ action: "startRaw", x: 20, y: 240, w: 94, h: 40 });
+
+      const chLbl = t("rawSwitchCh");
+      box(118, 240, 48, 40, hover, 10);
+      text(chLbl, 118, 260, 48, white, width(chLbl) > 42 ? 0 : 1, 0.5, hover);
+      hits.push({ action: "apRawChannel", x: 118, y: 240, w: 48, h: 40 });
+
+      const cLbl = t("staCapBtn");
+      box(170, 240, 50, 40, hover, 10 | 128);
+      text(cLbl, 170, 260, 50, white, width(cLbl) > 44 ? 0 : 1, 0.5, hover);
+      hits.push({ action: "apRawCapture", x: 170, y: 240, w: 50, h: 40 });
+    }
+
+    limit = 0;
+    words[0] = cursor;
+    words[1] = bottom;
+    words[2] = bottom - 48;
+  }
+  function layoutChannelTraffic({ title, running, ch, fixCh, left, secUnit, progress, pps, peak, total, mgmt, ctrl, data, verdict, verdictTone, seriesData, markedCount, t }) {
     cursor = 3;
     hits = [];
     curBg = black;
@@ -1330,70 +1681,54 @@ export function menuCanvas() {
     }
     pos += 38;
 
+    box(x, pos, w, 26, panel, 8);
+    text(verdict, x + 9, pos + 13, 108, colors[verdictTone] || gray, 0, 0, panel);
+    const chTxt = running ? ("CH " + ch + " · " + left + secUnit) : ("CH " + fixCh + " · " + (fixCh > 14 ? "5G" : "2.4G"));
+    text(chTxt, x + 120, pos + 13, w - 129, colors.aqua, 0, 1, panel);
     if (running) {
-      box(x, pos, w, 32, panel, 9);
-      text(t("observing"), 17, pos + 10, 90, white, 0, 0, panel);
-      text("CH " + ch + " · " + left + secUnit, 110, pos + 10, 113, colors.aqua, 0, 1, panel);
-      box(17, pos + 21, 206, 5, hover, 2);
-      const pw = Math.round(206 * Math.max(0, Math.min(1, progress ?? 0)));
-      if (pw > 0) box(17, pos + 21, pw, 5, colors.aqua, 2);
-      pos += 36;
+      box(x + 8, pos + 22, w - 16, 2, hover, 1);
+      const pw = Math.round((w - 16) * Math.max(0, Math.min(1, progress ?? 0)));
+      if (pw > 0) box(x + 8, pos + 22, pw, 2, colors.aqua, 1);
     }
+    pos += 30;
 
-    const halfW = 109;
-    box(x, pos, halfW, 50, panel, 10);
-    text(t("pktRate"), x + 9, pos + 14, halfW - 18, gray, 0, 0, panel);
-    text(pps + "/s", x + 9, pos + 35, halfW - 18, blue, 2, 0, panel);
-    box(x + 115, pos, halfW, 50, panel, 10);
-    text(t("totalPkts"), x + 124, pos + 14, halfW - 18, gray, 0, 0, panel);
-    text(String(total), x + 124, pos + 35, halfW - 18, green, 2, 0, panel);
-    pos += 54;
+    box(x, pos, w, 60, panel, 10);
+    text(pps + "/s", x + 9, pos + 12, 90, blue, 1, 0, panel);
+    text(t("peakRate") + " " + peak + "/s", x + 102, pos + 12, w - 111, gray, 0, 1, panel);
+    options = { series: seriesData || [], seriesMax: Math.max(20, peak || 0, pps || 0) };
+    series(x + 8, pos + 22, w - 16, 32);
+    pos += 64;
 
-    const ph = running ? 44 : 78;
-    box(x, pos, w, ph, panel, 10);
-    if (running) {
-      text(t("mgmtFrames") + ": " + mgmt, x + 9, pos + 13, 100, white, 0, 0, panel);
-      text(t("ctrlFrames") + ": " + ctrl, x + 115, pos + 13, 100, gray, 0, 1, panel);
-      text(t("dataFrames") + ": " + data, x + 9, pos + 32, 120, colors.aqua, 0, 0, panel);
-      text("CH " + fixCh, x + 130, pos + 32, 85, gray, 0, 1, panel);
-    } else {
-      const items = [
-        [t("channelLock"), "CH " + fixCh, colors.aqua],
-        [t("mgmtFrames"), String(mgmt), white],
-        [t("ctrlFrames"), String(ctrl), white],
-        [t("dataFrames"), String(data), white],
-      ];
-      items.forEach(([k, v, vc], idx) => {
-        const ry = pos + 5 + idx * 17;
-        text(k, x + 9, ry + 8, 110, gray, 0, 0, panel);
-        text(v, x + 120, ry + 8, 95, vc, 0, 1, panel);
-        if (idx < 3) box(x + 9, ry + 16, w - 18, 1, line);
-      });
-    }
-    pos += ph + 4;
-
-    if (markedCount > 0 && !running) {
-      icon("lan", x + 14, pos + 20, blue);
-      text(t("markedMonitor"), x + 32, pos + 20, 118, white, 1, 0, black);
-      text(markedCount + " AP", x + 150, pos + 20, 52, white, 0, 1, black);
-      icon("next", x + w - 11, pos + 20, gray);
-      hits.push({ action: "go:markedMonitor", x, y: pos, w, h: 40 });
-      pos += 44;
-    }
+    box(x, pos, w, 46, panel, 10);
+    drawFrameMixBar(x + 8, pos, w - 16, mgmt, ctrl, data, total, t);
 
     box(0, 233, 240, 1, line);
-    const bAction = running ? "stopScan" : "startChRaw";
-    const bLbl = t(running ? "stopObserve" : "startRaw");
-    const bPaper = running ? 0x4106 : blue, bCol = running ? pink : ink;
-    box(20, 240, 200, 40, bPaper, 10 | 64 | 128);
-    text(bLbl, 20, 260, 200, bCol, width(bLbl) > 180 ? 0 : 1, 0.5, bPaper);
-    hits.push({ action: bAction, x: 20, y: 240, w: 200, h: 40 });
+    if (running) {
+      const bLbl = t("stopObserve");
+      box(20, 240, 200, 40, 0x4106, 10 | 64 | 128);
+      text(bLbl, 20, 260, 200, pink, width(bLbl) > 180 ? 0 : 1, 0.5, 0x4106);
+      hits.push({ action: "stopScan", x: 20, y: 240, w: 200, h: 40 });
+    } else if (markedCount > 0) {
+      const sLbl = t("startRaw");
+      box(20, 240, 126, 40, blue, 10 | 64);
+      text(sLbl, 20, 260, 126, ink, width(sLbl) > 116 ? 0 : 1, 0.5, blue);
+      hits.push({ action: "startChRaw", x: 20, y: 240, w: 126, h: 40 });
 
-    const height = Math.min(3200, Math.max(bottom - 48, Math.ceil(pos - 296 + 4)));
-    limit = Math.max(0, height - bottom + 48);
+      const mLbl = t("rawMarkedBtn") + " " + markedCount;
+      box(152, 240, 68, 40, hover, 10 | 128);
+      text(mLbl, 152, 260, 68, white, width(mLbl) > 60 ? 0 : 1, 0.5, hover);
+      hits.push({ action: "go:markedMonitor", x: 152, y: 240, w: 68, h: 40 });
+    } else {
+      const sLbl = t("startRaw");
+      box(20, 240, 200, 40, blue, 10 | 64 | 128);
+      text(sLbl, 20, 260, 200, ink, width(sLbl) > 180 ? 0 : 1, 0.5, blue);
+      hits.push({ action: "startChRaw", x: 20, y: 240, w: 200, h: 40 });
+    }
+
+    limit = 0;
     words[0] = cursor;
     words[1] = bottom;
-    words[2] = height;
+    words[2] = bottom - 48;
   }
   function layoutChannelLock({ title, curCh, fixCh, chanHop, band, channels, t }) {
     cursor = 3;
@@ -1753,6 +2088,130 @@ export function menuCanvas() {
     words[1] = bottom;
     words[2] = bottom - 48;
   }
+  function layoutConsole({ title, tab, usb, rx, tx, rows, canClear, t }) {
+    cursor = 3;
+    hits = [];
+    curBg = black;
+    view = "console-view";
+    bottom = 233;
+    icon("back", 36, 28);
+    icon("home", 204, 28, white);
+    if (width(title, 2) > 134) marquee(title, 53, 28, 134, white, 2, black);
+    else text(title, 53, 28, 134, white, 2, 0.5, black);
+    hits.push({ action: "back", x: 0, y: 0, w: 58, h: 48 });
+    hits.push({ action: "home", x: 182, y: 0, w: 58, h: 48 });
+    box(0, 47, 240, 1, line);
+
+    const x = 8, w = 224;
+    let pos = 300;
+    box(x, pos, w, 34, panel, 9);
+    const tabs = [["events", t("conTabEvents")], ["usb", t("conTabUsb")]];
+    const tabW = (w - 3) / 2;
+    for (let i = 0; i < 2; i++) {
+      const txPos = x + 3 + tabW * i;
+      const sel = tab === tabs[i][0];
+      if (sel) box(txPos, pos + 3, tabW - 3, 28, hover, 6);
+      text(tabs[i][1], txPos, pos + 17, tabW - 3, sel ? white : gray, 0, 0.5, sel ? hover : panel);
+      hits.push({ action: "consoleTab:" + tabs[i][0], x: txPos, y: pos, w: tabW, h: 34 });
+    }
+    pos += 38;
+
+    box(x, pos, w, 24, panel, 8);
+    box(x + 9, pos + 9, 6, 6, usb ? green : orange, 3);
+    text("USB " + t(usb ? "yes" : "no"), x + 19, pos + 12, 88, usb ? green : orange, 0, 0, panel);
+    text("RX " + (rx ?? 0) + "B · TX " + (tx ?? 0) + "B", x + 109, pos + 12, w - 118, usb ? colors.aqua : gray, 0, 1, panel);
+    pos += 28;
+
+    let height = bottom - 48;
+    if (!rows.length) {
+      if (tab === "usb") {
+        text(t("conUsbEmpty"), x + 4, pos + 26, w - 8, gray, 0, 0.5, black);
+        const info = wrap(t("conUsbHint"), w - 12, 0);
+        info.slice(0, 3).forEach((ln, i) => text(ln, x + 6, pos + 54 + i * 16, w - 12, gray, 0, 0.5, black));
+      } else {
+        text(t("emptyLog"), x + 4, pos + 44, w - 8, gray, 0, 0.5, black);
+      }
+    } else {
+      for (let i = 0; i < rows.length; i++) {
+        if (pos + 38 > 3380) break;
+        const item = rows[i];
+        if (tab === "usb") {
+          const isRx = item.dir === "R";
+          const bCol = isRx ? green : colors.aqua;
+          box(x + 2, pos + 5, 22, 13, hover, 4);
+          text(isRx ? "RX" : "TX", x + 2, pos + 11, 22, bCol, 0, 0.5, hover);
+          text(item.at, x + 28, pos + 11, w - 34, gray, 0, 1);
+          text(item.text, x + 2, pos + 27, w - 6, white, 0, 0);
+          hits.push({ action: "usbRow:" + i, x, y: pos, w, h: 38 });
+        } else {
+          box(x + 2, pos + 6, 3, 25, colors[item.tone] || blue, 1);
+          text(item.title, x + 10, pos + 11, w - 68, white, width(item.title, 0) > w - 68 ? 0 : 0, 0);
+          text(item.at, x + w - 56, pos + 11, 52, gray, 0, 1);
+          if (item.detail) text(item.detail, x + 10, pos + 27, w - 14, colors[item.tone] || colors.aqua, 0, 0);
+          hits.push({ action: "logRow:" + i, x, y: pos, w, h: 38 });
+        }
+        if (i < rows.length - 1) box(x, pos + 37, w, 1, line);
+        pos += 38;
+      }
+      height = pos - 296 + 4;
+    }
+
+    box(0, 233, 240, 1, line);
+    const sLbl = t("conSendStatus");
+    const sBg = usb ? blue : hover, sFg = usb ? ink : white;
+    box(20, 240, 122, 40, sBg, 10 | 64);
+    text(sLbl, 20, 260, 122, sFg, width(sLbl) > 112 ? 0 : 1, 0.5, sBg);
+    hits.push({ action: "consoleSend", x: 20, y: 240, w: 122, h: 40 });
+
+    const cLbl = t("clear");
+    const cAct = tab === "usb" ? "clearSerial" : "clearLog";
+    const cBg = canClear ? hover : 0x18e4, cFg = canClear ? white : gray;
+    box(148, 240, 72, 40, cBg, 10 | 128);
+    text(cLbl, 148, 260, 72, cFg, width(cLbl) > 64 ? 0 : 1, 0.5, cBg);
+    if (canClear) hits.push({ action: cAct, x: 148, y: 240, w: 72, h: 40 });
+
+    height = Math.min(3200, Math.max(bottom - 48, Math.ceil(height)));
+    limit = Math.max(0, height - bottom + 48);
+    words[0] = cursor;
+    words[1] = bottom;
+    words[2] = height;
+  }
+  function layoutConsoleDetail({ title, badge, badgeTone, at, headline, body, t }) {
+    cursor = 3;
+    hits = [];
+    curBg = black;
+    view = "console-detail";
+    bottom = 233;
+    icon("back", 36, 28);
+    icon("home", 204, 28, white);
+    if (width(title, 2) > 134) marquee(title, 53, 28, 134, white, 2, black);
+    else text(title, 53, 28, 134, white, 2, 0.5, black);
+    hits.push({ action: "back", x: 0, y: 0, w: 58, h: 48 });
+    hits.push({ action: "home", x: 182, y: 0, w: 58, h: 48 });
+    box(0, 47, 240, 1, line);
+
+    const x = 8, w = 224;
+    const pos = 300;
+    box(x, pos, w, 176, panel, 10);
+    box(x + 9, pos + 9, 44, 18, hover, 5);
+    text(badge, x + 9, pos + 18, 44, colors[badgeTone] || colors.aqua, 0, 0.5, hover);
+    text(at, x + 58, pos + 18, w - 67, gray, 0, 1, panel);
+    box(x + 8, pos + 33, w - 16, 1, line);
+    text(headline, x + 9, pos + 49, w - 18, white, width(headline, 1) > w - 18 ? 0 : 1, 0, panel);
+    const lines = wrap(body || "—", w - 18, 0);
+    lines.slice(0, 6).forEach((ln, i) => text(ln, x + 9, pos + 70 + i * 16, w - 18, colors.aqua, 0, 0, panel));
+
+    box(0, 233, 240, 1, line);
+    const okLbl = t("ok");
+    box(20, 240, 200, 40, blue, 10 | 64 | 128);
+    text(okLbl, 20, 260, 200, ink, width(okLbl) > 180 ? 0 : 1, 0.5, blue);
+    hits.push({ action: "back", x: 20, y: 240, w: 200, h: 40 });
+
+    limit = 0;
+    words[0] = cursor;
+    words[1] = bottom;
+    words[2] = bottom - 48;
+  }
   function layoutSignal({ title, hasTarget, mode, targetName, targetMeta, liveRssi, tracking, samples, minRssi, maxRssi, seriesData, statusLbl, t }) {
     cursor = 3;
     hits = [];
@@ -1952,6 +2411,6 @@ export function menuCanvas() {
     const py=y>=48 && y<bottom?296+y-48+offset:y;
     return hits.find(b=>x>=b.x && x<b.x+b.w && py>=b.y && py<b.y+b.h);
   }
-  return {layout,layoutWifi,layoutDual,layoutMap,layoutMotion,layoutBle,layoutCapture,layoutCaptureList,layoutClients,layoutChannelTraffic,layoutChannelLock,layoutDetect,layoutLan,layoutLanHost,layoutSignal,layoutSignalTargets,pick,get buffer(){return words.buffer;},get limit(){return limit;},
+  return {layout,layoutWifi,layoutDual,layoutMap,layoutMotion,layoutBle,layoutCapture,layoutCaptureList,layoutClients,layoutApStations,layoutStationDetail,layoutProbeDetail,layoutApTraffic,layoutChannelTraffic,layoutChannelLock,layoutDetect,layoutLan,layoutLanHost,layoutConsole,layoutConsoleDetail,layoutSignal,layoutSignalTargets,pick,get buffer(){return words.buffer;},get limit(){return limit;},
     get hits(){return hits;},get bottom(){return bottom;}};
 }

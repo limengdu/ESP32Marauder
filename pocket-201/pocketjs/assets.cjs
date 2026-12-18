@@ -27,7 +27,7 @@ const pocketTiles = [
   ['channel','aqua','<path d="M8 6v24M18 6v24M28 6v24" opacity=".45"/><circle cx="8" cy="13" r="3.5" fill="currentColor"/><circle cx="18" cy="23" r="3.5" fill="currentColor"/><circle cx="28" cy="11" r="3.5" fill="currentColor"/>'],
   ['myWifi','green','<path d="M4 13Q18 2 32 13M9 19q9-7 18 0M14 25q4-3 8 0" stroke-width="3.4"/><circle cx="18" cy="30" r="2.3" fill="currentColor" stroke="none"/><path d="M24 5l2.2 2.2L31 3" stroke-width="2.6"/>'],
 ];
-const tileOrder = ['wifi','dual','clients','ble','map','signal','lan','capture','motion','detect','channel','myWifi','console','gps','device'];
+const tileOrder = ['wifi','dual','clients','ble','map','signal','lan','capture','motion','detect','channel','myWifi','console','device'];
 
 async function generate() {
   const browser = await cachedBrowser().launch();
@@ -36,10 +36,11 @@ async function generate() {
     const page = await context.newPage();
     await page.addStyleTag({content:fs.readFileSync(path.join(root,'pocket.css'),'utf8')});
     const rawSource = fs.readFileSync(path.join(root,'icons.js'),'utf8');
-    const source = rawSource + `\n;(() => { const extra = ${JSON.stringify(pocketTiles)}; for (const item of extra) { const idx = tiles.findIndex(t => t[0] === item[0]); if (idx >= 0) tiles[idx] = item; else tiles.push(item); } const order = ${JSON.stringify(tileOrder)}; const ordered = order.map(id => tiles.find(t => t[0] === id)).filter(Boolean); tiles.length = 0; tiles.push(...ordered); })();\n`;
+    const menuSource = rawSource + `\n;(() => { const extra = ${JSON.stringify(pocketTiles)}; for (const item of extra) { const idx = tiles.findIndex(t => t[0] === item[0]); if (idx >= 0) tiles[idx] = item; else tiles.push(item); } })();\n`;
+    const source = menuSource + `\n;(() => { const order = ${JSON.stringify(tileOrder)}; const ordered = order.map(id => tiles.find(t => t[0] === id)).filter(Boolean); tiles.length = 0; tiles.push(...ordered); })();\n`;
     const {bakeMenu} = require('./preview.cjs');
     fs.copyFileSync(path.join(__dirname,'preview.js'),path.join(app,'preview.js'));
-    await bakeMenu(page,source,captions,app,process.argv[3]);
+    await bakeMenu(page,menuSource,captions,app,process.argv[3]);
     const drawings = require('node:vm').runInNewContext(source+'; [...tiles.map(([key,tone])=>[key,tone,tileIcon(key)]),["home","white",icon("home",18)],["language","purple",icon("language",24)],["clock","orange",icon("wait",24)],["swipe","aqua",icon("swipe",24)]]');
     const icons = await page.evaluate(async tiles => {
       const styles = getComputedStyle(document.documentElement);
@@ -63,7 +64,7 @@ async function generate() {
       fs.writeFileSync(path.join(app,file),Buffer.from(data,'base64'));
       return {key,color,bg,file};
     });
-    tiles.splice(15);
+    tiles.splice(tileOrder.length);
     const keymap = require('./app/keymap.json');
     const keyboards = await page.evaluate(layouts => layouts.map(layout=>{
       const canvas = document.createElement('canvas');
