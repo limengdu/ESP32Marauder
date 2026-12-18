@@ -227,7 +227,7 @@ typedef struct {
 static serial_log_entry_t serial_log[SERIAL_LOG_CAP];
 static uint8_t serial_log_head, serial_log_count;
 static uint32_t serial_log_seq, last_pub_log_seq;
-static bool send_status_now;
+static bool send_status_now, test_lang_pending;
 
 static void serial_log_push(uint32_t sec, char dir, const char *text)
 {
@@ -373,6 +373,8 @@ static void receive_usb(int seconds)
                 lan_trigger_diag();
             } else if (!overflow && strcmp(line, "DETECTTEST") == 0) {
                 detect_trigger_diag(3);
+            } else if (!overflow && strcmp(line, "TESTLANG") == 0) {
+                test_lang_pending = true;
             }
             used = 0;
             overflow = false;
@@ -487,6 +489,7 @@ void app_main(void)
                                             POCKET_RENDERER_SOFTWARE), "display");
     check_status(pocket_runtime_boot(runtime), "boot");
     JSContext *js = pocket_guest_idf_context(guest);
+    JS_SetGCThreshold(JS_GetRuntime(js), 256 * 1024);
     JSValue global = JS_GetGlobalObject(js);
     JSValue board = JS_GetPropertyStr(js, global, "pocketBoard");
     JS_FreeValue(js, global);
@@ -527,8 +530,8 @@ void app_main(void)
     printf("C5 PocketJS booted bundle=%u\n", (unsigned)package.size);
     serial_log_push(0, 'T', "PocketJS C5 booted");
     unsigned last_report = 0, frames = 0, paints = 0, max_frame_us = 0;
-    int last_mv = -999, last_minute = -999, last_clock_base = -2;
-    int64_t next_frame = esp_timer_get_time();
+    int last_mv = -999, last_minute = -999, last_clock_base = -2, last_slot = -1;
+    int64_t next_frame = esp_timer_get_time(), last_gc_us = 0;
     int busy_streak = 0;
     for (;;) {
         const int64_t start = esp_timer_get_time();
@@ -536,6 +539,11 @@ void app_main(void)
         int seconds = start / 1000000;
         bool ui_busy = read_atom(js, board, a_busy) > 0;
         receive_usb(seconds);
+        if (test_lang_pending) {
+            test_lang_pending = false;
+            language = 1 - language;
+            JS_SetProperty(js, board, a_language, JS_NewInt32(js, language));
+        }
         if (clock_base != last_clock_base) {
             JS_SetProperty(js, board, a_clock_base, JS_NewInt32(js, clock_base));
             last_clock_base = clock_base;
@@ -565,7 +573,12 @@ void app_main(void)
         int32_t status = pocket_runtime_tick(runtime);
         int64_t tick_us = esp_timer_get_time() - t_tick0;
         if (status != POCKET_STATUS_OK) {
-            printf("C5 tick status=%ld guest=%s\n", (long)status, pocket_guest_idf_error(guest));
+            JS_RunGC(JS_GetRuntime(js));
+            last_gc_us = start;
+            JSMemoryUsage mu = {0};
+            JS_ComputeMemoryUsage(JS_GetRuntime(js), &mu);
+            printf("C5 tick status=%ld js=%lu guest=%s\n",
+                   (long)status, (unsigned long)mu.malloc_size, pocket_guest_idf_error(guest));
             if (pocket_runtime_present(runtime) != POCKET_STATUS_OK) {
                 vTaskDelay(pdMS_TO_TICKS(30));
                 continue;
@@ -595,9 +608,16 @@ void app_main(void)
             (const uint16_t *)JS_GetArrayBuffer(js, &bytes, batch) : NULL;
         if (commands) paints++;
         int64_t t_draw0 = esp_timer_get_time();
-        layers_present(read_atom(js, board, a_slot), motion, commands, bytes / sizeof(uint16_t),
+        int cur_slot = read_atom(js, board, a_slot);
+        layers_present(cur_slot, motion, commands, bytes / sizeof(uint16_t),
                        ui_busy || read_atom(js, board, a_busy) > 0);
         int64_t draw_us = esp_timer_get_time() - t_draw0;
+        if ((cur_slot == 4 && last_slot != 4 && last_slot >= 0) ||
+            (!ui_busy && start - last_gc_us >= 2000000LL)) {
+            JS_RunGC(JS_GetRuntime(js));
+            last_gc_us = start;
+        }
+        last_slot = cur_slot;
         if (commands && usb_serial_jtag_is_connected()) {
             printf("C5 paint route=%d tick=%lu draw=%lu words=%u h=%u\n",
                    motion.route, (unsigned long)((tick_us + 500) / 1000),
@@ -669,17 +689,18 @@ void app_main(void)
             }
         }
         if (send_status_now || (usb_serial_jtag_is_connected() && (!last_report || ms - last_report >= 5000))) {
-            if (!ui_busy) JS_RunGC(JS_GetRuntime(js));
-            char report[192];
+            JSMemoryUsage mu = {0};
+            JS_ComputeMemoryUsage(JS_GetRuntime(js), &mu);
+            char report[208];
             unsigned secs = last_report ? (ms - last_report) : ms;
             unsigned fps = secs ? (frames * 1000u + secs / 2u) / secs : frames;
             unsigned int_free = (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL);
             unsigned ps_free = (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM);
             int length = snprintf(report, sizeof(report),
-                "C5 status ms=%u touch=%d mv=%d pct=%d lang=%u route=%d fps=%u maxms=%u paints=%u internal=%u psram=%u stack=%u\n",
+                "C5 status ms=%u touch=%d mv=%d pct=%d lang=%u route=%d fps=%u maxms=%u paints=%u internal=%u psram=%u js=%lu stack=%u\n",
                 ms, ready, mv, read_atom(js, board, a_level), language, motion.route,
                 fps, (unsigned)((max_frame_us + 500) / 1000), paints,
-                int_free, ps_free, (unsigned)uxTaskGetStackHighWaterMark(NULL));
+                int_free, ps_free, (unsigned long)mu.malloc_size, (unsigned)uxTaskGetStackHighWaterMark(NULL));
             if (usb_serial_jtag_is_connected() && length > 0 && length < sizeof(report)) {
                 usb_serial_jtag_write_bytes(report, length, 0);
                 serial_tx_bytes += (unsigned)length;

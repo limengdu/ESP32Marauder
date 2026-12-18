@@ -73,6 +73,23 @@ export default function Launcher() {
       batLine: (lastMv>=0 ? (lastMv/1000).toFixed(2)+"V · " : "")+(level()<0 ? "—" : "≈"+level()+"%"),
     };
   }
+  const [settingsSnap,setSettingsSnap] = createSignal({
+    langLbl:"Language", langVal:"简体中文",
+    flowLbl:"Page swipe", flowVal:"Short",
+    durLbl:"Scan duration", durVal:"15s",
+    hopLbl:"Channel hop", hopVal:"On", hopCol:green,
+    clkLbl:"Clock", clkVal:"--:--",
+  });
+  function buildSettingsSnap() {
+    const hop = chanHop();
+    return {
+      langLbl: t("language"), langVal: t("switchLanguage"),
+      flowLbl: t("flow"), flowVal: t(shortSwipe() ? "short" : "normal"),
+      durLbl: t("scanDuration"), durVal: scanDur() + t("secUnit"),
+      hopLbl: t("chanHop"), hopVal: t(hop ? "enabled" : "disabled"), hopCol: hop ? green : gray,
+      clkLbl: t("clock"), clkVal: clock(),
+    };
+  }
   const panels=preview({
     get language(){return board.language;}, get mv(){return board.mv;},
     get second(){return board.second;}, get minute(){return board.minute;},
@@ -477,7 +494,7 @@ export default function Launcher() {
       lastMinute=board.minute;
       setClock(lastMinute<0?"--:--":pad(Math.floor(lastMinute/60))+":"+pad(lastMinute%60));
     }
-    if (language()!==board.language) setLanguage(board.language);
+    if (language()!==board.language) { setLanguage(board.language); prime=-1; }
     board.level=level();
     const active=screen()==="preview";
     const scrolling = touching || !!axis || (active && (list.state()!=="idle" || scrollHold>0.2));
@@ -530,12 +547,10 @@ export default function Launcher() {
     const discreteQuickKey = language()+"|"+level()+"|"+board.networkState+"|"+((board.link as any)?.ip||"");
     const curSettingsKey = "settings|"+language()+"|"+clock()+"|"+(shortSwipe()?1:0)+"|"+scanDur()+"|"+(chanHop()?1:0);
     if (prime<0) {
-      if (screen()==="quick") {
-        setQuickSnap(buildQuickSnap());
-        quickKey=discreteQuickKey;
-      } else if (screen()==="settings") {
-        menuKey=curSettingsKey;
-      }
+      setQuickSnap(buildQuickSnap());
+      quickKey=discreteQuickKey;
+      setSettingsSnap(buildSettingsSnap());
+      menuKey=curSettingsKey;
       board.slot=isMenu()?board.route+2:active?4:3;
       setScene(active?"idle":screen());
       prime=0;
@@ -544,7 +559,13 @@ export default function Launcher() {
       setScene("home");
       setRenderX(prime++*W);
     } else if (prime<HOME_PAGES+2) {
-      if (prime===HOME_PAGES) setQuickSnap(buildQuickSnap());
+      if (prime===HOME_PAGES) {
+        setQuickSnap(buildQuickSnap());
+        quickKey=discreteQuickKey;
+      } else {
+        setSettingsSnap(buildSettingsSnap());
+        menuKey=curSettingsKey;
+      }
       board.slot=prime++===HOME_PAGES?5:6;
       setScene(board.slot===5?"quick":"settings");
     } else if (quickReady && (!wasQuickOpen || discreteQuickKey!==quickKey)) {
@@ -553,6 +574,7 @@ export default function Launcher() {
       board.slot=5;
       setScene("quick");
     } else if (screen()==="settings" && board.pull===H && !axis && !hiding && curSettingsKey!==menuKey) {
+      setSettingsSnap(buildSettingsSnap());
       menuKey=curSettingsKey;
       board.slot=6;
       setScene("settings");
@@ -632,24 +654,37 @@ export default function Launcher() {
             </View>
           </Show>
           <Show when={scene()==="settings"}>
-            <For each={["language","flow","scanDuration","chanHop","clock"]}>{(key,i)=>
-              <View class="absolute left-[8] w-[224] h-[43] rounded-xl items-center px-3 gap-2" style={{insetT:TOP+i()*47,bgColor:"#10151c"}}>
-                <Image class="w-[21] h-[21]" src={["language.png","swipe.png","dual.png","channel.png","clock.png"][i()]}/>
-                <Text class="text-sm font-bold text-white">{t(key)}</Text>
-                <Show when={i()<4}>
-                  <Text class="absolute right-[12] text-sm" style={{textColor:i()===3?(chanHop()?green:gray):blue}}>{i()===0?t("switchLanguage"):i()===1?t(shortSwipe()?"short":"normal"):i()===2?scanDur()+t("secUnit"):t(chanHop()?"enabled":"disabled")}</Text>
-                </Show>
-                <Show when={i()===4}>
-                  <Text class="absolute right-[94] text-sm" style={{textColor:"#50e0e1"}}>{clock()}</Text>
-                  <View class="absolute right-[52] w-[38] h-[24] rounded-[6px] items-center justify-center" style={{bgColor:"#182230"}}>
-                    <Text class="text-sm" style={{textColor:blue}}>+1h</Text>
-                  </View>
-                  <View class="absolute right-[10] w-[38] h-[24] rounded-[6px] items-center justify-center" style={{bgColor:"#182230"}}>
-                    <Text class="text-sm" style={{textColor:blue}}>+1m</Text>
-                  </View>
-                </Show>
+            <View class="absolute left-[8] w-[224] h-[43] rounded-xl items-center px-3 gap-2" style={{insetT:TOP,bgColor:"#10151c"}}>
+              <Image class="w-[21] h-[21]" src="language.png"/>
+              <Text class="text-sm font-bold text-white">{settingsSnap().langLbl}</Text>
+              <Text class="absolute right-[12] text-sm" style={{textColor:blue}}>{settingsSnap().langVal}</Text>
+            </View>
+            <View class="absolute left-[8] w-[224] h-[43] rounded-xl items-center px-3 gap-2" style={{insetT:TOP+47,bgColor:"#10151c"}}>
+              <Image class="w-[21] h-[21]" src="swipe.png"/>
+              <Text class="text-sm font-bold text-white">{settingsSnap().flowLbl}</Text>
+              <Text class="absolute right-[12] text-sm" style={{textColor:blue}}>{settingsSnap().flowVal}</Text>
+            </View>
+            <View class="absolute left-[8] w-[224] h-[43] rounded-xl items-center px-3 gap-2" style={{insetT:TOP+94,bgColor:"#10151c"}}>
+              <Image class="w-[21] h-[21]" src="dual.png"/>
+              <Text class="text-sm font-bold text-white">{settingsSnap().durLbl}</Text>
+              <Text class="absolute right-[12] text-sm" style={{textColor:blue}}>{settingsSnap().durVal}</Text>
+            </View>
+            <View class="absolute left-[8] w-[224] h-[43] rounded-xl items-center px-3 gap-2" style={{insetT:TOP+141,bgColor:"#10151c"}}>
+              <Image class="w-[21] h-[21]" src="channel.png"/>
+              <Text class="text-sm font-bold text-white">{settingsSnap().hopLbl}</Text>
+              <Text class="absolute right-[12] text-sm" style={{textColor:settingsSnap().hopCol}}>{settingsSnap().hopVal}</Text>
+            </View>
+            <View class="absolute left-[8] w-[224] h-[43] rounded-xl items-center px-3 gap-2" style={{insetT:TOP+188,bgColor:"#10151c"}}>
+              <Image class="w-[21] h-[21]" src="clock.png"/>
+              <Text class="text-sm font-bold text-white">{settingsSnap().clkLbl}</Text>
+              <Text class="absolute right-[94] text-sm" style={{textColor:"#50e0e1"}}>{settingsSnap().clkVal}</Text>
+              <View class="absolute right-[52] w-[38] h-[24] rounded-[6px] items-center justify-center" style={{bgColor:"#182230"}}>
+                <Text class="text-sm" style={{textColor:blue}}>+1h</Text>
               </View>
-            }</For>
+              <View class="absolute right-[10] w-[38] h-[24] rounded-[6px] items-center justify-center" style={{bgColor:"#182230"}}>
+                <Text class="text-sm" style={{textColor:blue}}>+1m</Text>
+              </View>
+            </View>
           </Show>
           <Show when={scene()==="settings" || scene()==="quick"}>
             <View class="absolute left-[98] w-[44] h-[4] rounded-[2px]" style={{insetT:scene()==="settings"?7:276,bgColor:gray}}/>
