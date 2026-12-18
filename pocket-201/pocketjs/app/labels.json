@@ -1,6 +1,6 @@
 {
   "wifi": ["Wi-Fi Scan", "Wi-Fi 扫描"],
-  "dual": ["Dual band", "双频状态"],
+  "dual": ["Dual band", "双频巡检"],
   "map": ["Signal map", "信号地图"],
   "motion": ["Motion", "运动感知"],
   "ble": ["Bluetooth", "蓝牙状态"],
@@ -36,5 +36,7 @@
   "short": ["Short", "短滑"],
   "normal": ["Standard", "标准"],
   "space": ["Space", "空格"],
-  "delete": ["Del", "删除"]
+  "delete": ["Del", "删除"],
+  "scanDuration": ["Scan duration", "扫描时长"],
+  "secUnit": ["s", "秒"]
 }

@@ -4,7 +4,7 @@ import { getOps } from "@pocketjs/framework/host";
 import { keymap } from "./catalog.ts";
 
 type NetworkPort = {
-  second:number, networkState:number, networkAction:number, networkName:string, networkKey:string
+  second:number, networkState:number, networkAction:number, networkName:string, networkKey:string, savedSsids?:string[]
 };
 
 export function networkPanel(board:NetworkPort, t:(id:string)=>string) {
@@ -15,11 +15,16 @@ export function networkPanel(board:NetworkPort, t:(id:string)=>string) {
   const [layout,setLayout] = createSignal(0);
   const [invalid,setInvalid] = createSignal(false);
   const active = ()=>state()===1 || state()===2;
+  const hasSavedKey = ()=>!active() && !password() && !!name() && !!board.savedSsids?.includes(name());
   const status = ()=>t(invalid()?"badKey":["netOff","joining","online","failed","unavailable"][state()]);
   const [offset,setOffset] = createSignal(0);
-  let previous="", start=0, overflow=0;
+  let previous="", start=0, overflow=0, seededSaved=false;
   function update(visible:boolean) {
     setState(board.networkState);
+    if(!seededSaved && !name() && board.savedSsids?.length) {
+      setName(board.savedSsids[0]);
+      seededSaved=true;
+    }
     if(!visible || field()) {
       previous="";
       setOffset(0);
@@ -54,6 +59,12 @@ export function networkPanel(board:NetworkPort, t:(id:string)=>string) {
     edit(2);
     return true;
   }
+  function preset(previousName:string) {
+    if (!previousName) return;
+    setName(previousName);
+    setPassword("");
+    edit(0);
+  }
   function clear() {
     edit(0);
     setPassword("");
@@ -82,6 +93,9 @@ export function networkPanel(board:NetworkPort, t:(id:string)=>string) {
         board.networkAction=2;
       } else if (!name()) {
         edit(1);
+      } else if (hasSavedKey()) {
+        board.networkName=name();
+        board.networkAction=3;
       } else if (password().length<8) {
         setInvalid(true);
       } else {
@@ -106,7 +120,7 @@ export function networkPanel(board:NetworkPort, t:(id:string)=>string) {
             <Text class="text-lg" style={{textColor:"#51c8ff"}}>{active()?"":"›"}</Text>
           </View>
           <View class="absolute left-[8] top-[143] w-[224] h-[45] rounded-xl items-center px-3 justify-between" style={{bgColor:"#10151c"}}>
-            <Text class="text-base text-white">{active()?"********":password()?masked():t("password")}</Text>
+            <Text class="text-base text-white">{active() || hasSavedKey()?"********":password()?masked():t("password")}</Text>
             <Text class="text-lg" style={{textColor:"#51c8ff"}}>{active()?"":"›"}</Text>
           </View>
           <View class="absolute left-[16] top-[202] w-[208] h-[49] rounded-xl items-center justify-center" style={{bgColor:active()?"#ff849a":"#51c8ff"}}>
@@ -131,7 +145,7 @@ export function networkPanel(board:NetworkPort, t:(id:string)=>string) {
       </View>
     );
   }
-  return { Panel, tap, field, clear, edit, status, active, reconnect,
+  return { Panel, tap, field, clear, edit, preset, status, active, reconnect,
     summary: ()=>t(["netOff","joining","online","failed","unavailable"][state()]),
     title: ()=>t(["network","networkName","password"][field()]),
     update };

@@ -19,19 +19,20 @@
 #endif
 
 enum {
-    HOME, PREVIEW, DETAIL, QUICK, SETTINGS,
-    TOP = 48, BODY = 40, BOTTOM = 270, FAST_ROWS = 230, CHUNK_ROWS = 64,
+    HOME, PREVIEW, DETAIL, QUICK, SETTINGS, SNAP,
+    SNAP_MAX = 4, SNAP_NONE = 0, SNAP_PUSH = 1, SNAP_POP = 2, SNAP_CLEAR = 3,
+    TOP = 48, BODY = 40, BOTTOM = 270, DMA_SLOTS = 2, CHUNK_ROWS = 32,
     LCD_DC = 1, LCD_CS = 0, LCD_CLK = 8, LCD_MOSI = 10
 };
-static uint16_t *frame, *pages[2], *preview, *detail, *menus[2], *fast;
+static uint16_t *frame, *pages[2], *preview, *detail, *menus[2], *snap_stack[SNAP_MAX], *dma_slots[DMA_SLOTS];
 static uint16_t scratch[WIDTH];
 static pocket_rect area;
 static pocket_surface buffer;
 static uint64_t serial;
 static bool changed;
-static int inflight;
+static int inflight, ring_slot, snap_depth;
 static spi_device_handle_t spi;
-static spi_transaction_t async_txns[4];
+static spi_transaction_t async_txns[DMA_SLOTS];
 
 void layers_wait(void)
 {
@@ -151,8 +152,10 @@ const pocket_display_output_v1 *layers_start(void)
         .flush = flush, .wait = wait, .frame_identity = identity,
     };
     start_lcd();
-    fast = allocate(WIDTH * FAST_ROWS, MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL);
-    printf("C5 display fast=%dx%d spi=%dMHz\n", WIDTH, FAST_ROWS, POCKET_LCD_SPI_HZ / 1000000);
+    for (int i = 0; i < DMA_SLOTS; i++) {
+        dma_slots[i] = allocate(WIDTH * CHUNK_ROWS, MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL);
+    }
+    printf("C5 display dma=%dx%dx%d spi=%dMHz\n", DMA_SLOTS, WIDTH, CHUNK_ROWS, POCKET_LCD_SPI_HZ / 1000000);
     frame = allocate(PIXELS, MALLOC_CAP_SPIRAM);
     pages[0] = allocate(PIXELS, MALLOC_CAP_SPIRAM);
     pages[1] = allocate(PIXELS, MALLOC_CAP_SPIRAM);
@@ -160,6 +163,9 @@ const pocket_display_output_v1 *layers_start(void)
     detail = allocate(PIXELS, MALLOC_CAP_SPIRAM);
     menus[0] = allocate(PIXELS, MALLOC_CAP_SPIRAM);
     menus[1] = allocate(PIXELS, MALLOC_CAP_SPIRAM);
+    for (int i = 0; i < SNAP_MAX; i++) {
+        snap_stack[i] = allocate(PIXELS, MALLOC_CAP_SPIRAM);
+    }
     return &output;
 }
 
@@ -351,6 +357,9 @@ static void render_base_row(uint16_t *dst, int n, int route, int y, motion_t m, 
             if (x1 > n) x1 = n;
             for (int i = x0; i < x1; i++) dst[i] = blend565_be(dst[i], 0x138c, pa);
         }
+    } else if (route == SNAP) {
+        int idx = snap_depth > 0 ? snap_depth - 1 : 0;
+        memcpy(dst, snap_stack[idx] + y * WIDTH + offset_x, n * 2);
     } else if (route == PREVIEW) {
         menu_row(dst, preview, n, y, m.y, m.scroll_a);
         if (offset_x == 0 && n == WIDTH && m.scroll_over != 0) {
@@ -512,7 +521,7 @@ static void compose_band(uint16_t *band, int y0, int y1, motion_t m)
                 uint32_t k = dist < 12 ? (dim_k * (uint32_t)(dist + 2)) / 14 : dim_k;
                 dst[i] = dim565_be(px, k);
             }
-            render_base_row(dst + m.slide, WIDTH - m.slide, m.route, y, m, m.slide);
+            render_base_row(dst + m.slide, WIDTH - m.slide, m.route, y, m, 0);
             dst[m.slide] = blend565_be(dst[m.slide], 0x4a69, 16);
         } else if (m.slide >= WIDTH) {
             render_base_row(dst, WIDTH, m.parent, y, m, 0);
@@ -527,42 +536,33 @@ static void compose_band(uint16_t *band, int y0, int y1, motion_t m)
 #endif
 }
 
-static void send_chunk(int y0, int y1, motion_t m, bool async)
+static void submit_band(int y0, int y1, motion_t m, bool final_async)
 {
     if (y0 >= y1) return;
     layers_wait();
-    compose_band(fast, y0, y1, m);
     lcd_cmd(0x2a, (uint8_t[]){0, 0, 0, WIDTH - 1}, 4);
     lcd_cmd(0x2b, (uint8_t[]){y0 >> 8, y0 & 0xff, (y1 - 1) >> 8, (y1 - 1) & 0xff}, 4);
     lcd_send(false, (uint8_t[]){0x2c}, 1, SPI_TRANS_CS_KEEP_ACTIVE);
     gpio_set_level(LCD_DC, 1);
-    int total_rows = y1 - y0;
-    int idx = 0;
-    for (int off = 0; off < total_rows; off += CHUNK_ROWS) {
-        int rows = total_rows - off;
+    for (int y = y0; y < y1; y += CHUNK_ROWS) {
+        if (inflight >= DMA_SLOTS) {
+            spi_transaction_t *done = NULL;
+            ESP_ERROR_CHECK(spi_device_get_trans_result(spi, &done, portMAX_DELAY));
+            inflight--;
+        }
+        int slot = ring_slot++ % DMA_SLOTS;
+        int rows = y1 - y;
         if (rows > CHUNK_ROWS) rows = CHUNK_ROWS;
-        async_txns[idx] = (spi_transaction_t){
-            .tx_buffer = fast + off * WIDTH,
+        compose_band(dma_slots[slot], y, y + rows, m);
+        async_txns[slot] = (spi_transaction_t){
+            .tx_buffer = dma_slots[slot],
             .length = (size_t)rows * WIDTH * 16,
-            .flags = (off + rows < total_rows) ? SPI_TRANS_CS_KEEP_ACTIVE : 0,
+            .flags = (y + rows < y1) ? SPI_TRANS_CS_KEEP_ACTIVE : 0,
         };
-        ESP_ERROR_CHECK(spi_device_queue_trans(spi, &async_txns[idx], portMAX_DELAY));
-        idx++;
+        ESP_ERROR_CHECK(spi_device_queue_trans(spi, &async_txns[slot], portMAX_DELAY));
         inflight++;
     }
-    if (!async) layers_wait();
-}
-
-static void submit_band(int y0, int y1, motion_t m, bool final_async)
-{
-    if (y0 >= y1) return;
-    if (y1 - y0 <= FAST_ROWS) {
-        send_chunk(y0, y1, m, final_async);
-        return;
-    }
-    int split = y1 - FAST_ROWS;
-    send_chunk(y0, split, m, false);
-    send_chunk(split, y1, m, final_async);
+    if (!final_async) layers_wait();
 }
 
 static void tile_band(int idx, int *y0, int *y1)
@@ -585,15 +585,25 @@ static void ripple_band(int ry, int rp, int *y0, int *y1)
     if (btm > *y1) *y1 = btm;
 }
 
-void layers_present(int slot, motion_t m, const uint16_t *commands, size_t words)
+void layers_present(int slot, motion_t m, const uint16_t *commands, size_t words, bool ui_busy)
 {
     static motion_t last = {.route = -1, .pressed = -1};
     int mq_y0 = HEIGHT, mq_y1 = 0;
     bool frame_dirty = changed || commands;
     bool mq_dirty = false;
+    if (m.snap == SNAP_CLEAR) {
+        snap_depth = 0;
+    } else if (m.snap == SNAP_PUSH) {
+        int idx = snap_depth < SNAP_MAX ? snap_depth++ : SNAP_MAX - 1;
+        for (int y = 0; y < HEIGHT; y++) {
+            menu_row(snap_stack[idx] + y * WIDTH, preview, WIDTH, y, last.y, 0);
+        }
+    }
     if (changed) cache(slot);
     if (commands) menu_paint(preview, commands, words);
-    if (m.route == PREVIEW && menu_animate(preview, m.y, esp_timer_get_time() / 1000, &mq_y0, &mq_y1))
+    if (m.snap == SNAP_POP && snap_depth > 0) snap_depth--;
+    if (m.route == PREVIEW && !ui_busy && !m.slide && !m.pull && m.scroll_a == 0 &&
+        menu_animate(preview, m.y, esp_timer_get_time() / 1000, &mq_y0, &mq_y1))
         mq_dirty = true;
     changed = false;
 
@@ -601,6 +611,12 @@ void layers_present(int slot, motion_t m, const uint16_t *commands, size_t words
     if (m.pull > HEIGHT) m.pull = HEIGHT;
     if (m.slide < 0) m.slide = 0;
     if (m.slide > WIDTH) m.slide = WIDTH;
+
+    // Frame-0 page preparation: preview/detail buffer is staged in PSRAM while display still shows parent/snap.
+    if (m.slide >= WIDTH && ((commands && m.parent == last.route && last.slide == 0) || m.snap == SNAP_PUSH)) {
+        last = m;
+        return;
+    }
 
     bool motion_diff = memcmp(&m, &last, sizeof(m)) != 0;
     if (!frame_dirty && !mq_dirty && !motion_diff) return;

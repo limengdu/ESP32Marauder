@@ -2,6 +2,11 @@ import { menuCanvas } from "./canvas.js";
 import { captions, keys } from "./catalog.ts";
 
 const states=["netOff","joining","online","failed","unavailable"];
+const durations=[10,15,30,60,120,300];
+const ch24=[1,2,3,4,5,6,7,8,9,10,11,12,13];
+const ch5=[36,40,44,48,52,56,60,64,100,104,108,112,116,132,136,140,144,149,153,157,161,165];
+const subTools=["apStations","apPackets","apRaw","apProbes","markedMonitor"];
+const toolModes={apStations:4,apPackets:5,apRaw:6,apProbes:7,markedMonitor:9};
 const escape=value=>String(value).replaceAll("&","&amp;").replaceAll("<","&lt;").replaceAll(">","&gt;");
 const pad=n=>String(n).padStart(2,"0");
 const time=seconds=>Math.floor(seconds/3600)+":"+pad(Math.floor(seconds/60)%60)+":"+pad(Math.floor(seconds)%60);
@@ -13,12 +18,23 @@ const block=(cls,body)=>'<div class="'+cls+'">'+body+'</div>';
 const panel=body=>block("panel",body);
 const note=text=>block("note",text);
 const row=(key,label,action)=>'<button class="row" data-do="'+action+'">'+icon(key)+'<span>'+label+'</span>'+icon("next")+'</button>';
+const optRow=(key,label,value,action)=>'<button class="row" data-do="'+action+'">'+icon(key)+'<span>'+label+'</span><b>'+escape(value)+'</b>'+icon("next")+'</button>';
 const name=link=>block("network-name",escape(link.name));
 const read=(label,value,color="white")=>block("readout","<span>"+label+'</span><b class="'+color+'">'+(value??"—")+"</b>");
 const compact=(label,value)=>block("spread","<small>"+label+"</small><b>"+(value??"—")+"</b>");
 const metric=(title,value,color)=>block("metric","<span>"+title+'</span><b class="'+color+'">'+value+"</b>");
 const header=title=>block("header",button("back",icon("back"),"")+"<b>"+title+"</b>"+button("home",icon("home"),""));
 const frame=(title,body,actions="",view="")=>header(title)+block("scroll "+view,block("stack",body))+(actions?block("actions",actions):"");
+const mapSample=[
+  [0,0,-63],[4,0,-58],[8,0,-72],[12,0,-83],
+  [0,3,-50],[3,3,-41],[6,3,-55],[9,3,-72],[12,3,-81],
+  [0,6,-54],[3,6,-48],[6,6,-61],[9,6,-68],[12,6,-75],
+].map(([x,y,rssi])=>({x,y,rssi}));
+const mapSampleWalls=[[5.1,6,5.1,2.5],[5.1,1.4,5.1,0],[9.1,6,9.1,4.4],[9.1,3.3,9.1,1.5],[9.1,1.5,12,1.5]];
+const bars=rssi=>{
+  const tone=rssi>-60?"green":rssi>-72?"blue":"orange";
+  return '<span class="bars '+tone+'">'+[0,1,2,3].map(i=>'<i'+(rssi>=-90+i*11?' class="on"':'')+'></i>').join("")+"</span>";
+};
 
 export function preview(board,changeLanguage) {
   const canvas=menuCanvas();
@@ -27,6 +43,17 @@ export function preview(board,changeLanguage) {
   let band="", search="", selected, visibleRows=[];
   let current, history=[], chart=[], grid=[], cell=0;
   let stats, status, events=[], lastMv, lastMinute;
+  let scanSort="strongest", activeAp=null, scanSnap=null, scanVersion=-1;
+  let scanDur=15, scanHop=1, fixedCh=1, scannedAps=[], scannedStations=[], scannedProbes=[];
+  let markedOnly=false, chBand="2.4G", dualBand="", dualBase=null;
+  let mapMode="example", mapPos="indoor", mapTargetBssid="", mapX=0, mapY=0;
+  let mapMarker=5, mapZoomDelta=0, mapListen=false, mapPoints=[], mapPointsRef=null, mapProj=null, mapCenter=null;
+  let csiMode="passive", csiTargetBssid="", csiSnap=null, csiVersion=-1, csiPending=false, csiLocalErr="";
+  let bleSnap=null, bleVersion=-1, bleDevs=[], bleFilter="", bleSort="strongest", bleSearch="", bleActiveAddr="";
+  let bleCap=Infinity, blePending=0, bleTrackChart=[], lastBleElapsed=-1;
+  let capSnap=null, capVersion=-1, capPending=false, capMode=0, capDuration=30, capTargetBssid="", capPkts=[], capActivePkt=null, capModePicked=false;
+  let pktChart=[], lastPktElapsed=-1, hasScanned=false, wifiCap=Infinity, dualCap=Infinity, pendingMode=0, resetTop=false, savedLinksRef=null;
+
   function event(label) {
     events.unshift({at:time(board.second),label});
     if(events.length>30) events.pop();
@@ -39,7 +66,8 @@ export function preview(board,changeLanguage) {
     }
     const link=status===2?board.link:null;
     if(current!==link) {
-      if(!same(current,link)) {
+      const linkChanged=!same(current,link);
+      if(linkChanged) {
         chart=[];
         grid=[];
         cell=0;
@@ -52,7 +80,92 @@ export function preview(board,changeLanguage) {
         chart.push({value:current.rssi??null});
         if(chart.length>60) chart.shift();
       }
+      if(["myWifi","detail","lan","signal","linkOptions","motionTargets"].includes(route) ||
+         (linkChanged && route==="motion" && !csiSnap?.active && !csiPending) ||
+         (linkChanged && route==="capture" && !capSnap?.active && !capPending) ||
+         ((route==="map" || route==="plot") && mapMode==="survey" && mapListen && listeningCurrentLink())) dirty=true;
+    }
+    if(Array.isArray(board.mapPoints) && board.mapPoints!==mapPointsRef) {
+      mapPointsRef=board.mapPoints;
+      mapPoints=board.mapPoints.slice();
+      if(["map","plot","mapSetup","mapHistory"].includes(route)) dirty=true;
+    }
+    if(Array.isArray(board.savedLinks) && board.savedLinks!==savedLinksRef) {
+      savedLinksRef=board.savedLinks;
+      const merged=current?[current]:[];
+      for(const item of board.savedLinks) {
+        if(!merged.some(v=>same(v,item))) merged.push(item);
+      }
+      history=merged.slice(0,12);
       dirty=true;
+    }
+    const nextScan=board.scan||null;
+    const nextVersion=nextScan?.version??-1;
+    if(nextVersion!==scanVersion || nextScan!==scanSnap) {
+      const wasActive=scanSnap?.active && (scanSnap?.mode===1 || scanSnap?.mode===10);
+      const wasMapListen=scanSnap?.active && scanSnap?.mode===11;
+      scanSnap=nextScan;
+      scanVersion=nextVersion;
+      pendingMode=0;
+      if(Array.isArray(scanSnap?.aps)) scannedAps=scanSnap.aps;
+      if(Array.isArray(scanSnap?.stations)) scannedStations=scanSnap.stations;
+      if(Array.isArray(scanSnap?.probes)) scannedProbes=scanSnap.probes;
+      if(wasActive && !scanSnap?.active) hasScanned=true;
+      if(wasMapListen && !scanSnap?.active) mapListen=false;
+      if(!wasActive && scanSnap?.active && (scanSnap.mode===1 || scanSnap.mode===10)) event("scan");
+      if((scanSnap?.mode===5 || scanSnap?.mode===9) && scanSnap.active) {
+        const el=scanSnap.elapsed??0;
+        if(el!==lastPktElapsed) {
+          lastPktElapsed=el;
+          pktChart.push({value:scanSnap.pps??0});
+          if(pktChart.length>60) pktChart.shift();
+        }
+      }
+      dirty=true;
+    }
+    const nextCsi=board.csi||null;
+    const nextCsiVersion=nextCsi?.version??-1;
+    if(nextCsiVersion!==csiVersion || nextCsi!==csiSnap) {
+      csiSnap=nextCsi;
+      csiVersion=nextCsiVersion;
+      csiPending=false;
+      if(csiSnap?.error) csiLocalErr="";
+      if(route==="motion" || route==="motionTargets") dirty=true;
+    }
+    const nextBle=board.ble||null;
+    const nextBleVersion=nextBle?.version??-1;
+    if(nextBleVersion!==bleVersion || nextBle!==bleSnap) {
+      bleSnap=nextBle;
+      bleVersion=nextBleVersion;
+      blePending=0;
+      if(Array.isArray(bleSnap?.devices)) bleDevs=bleSnap.devices;
+      if(bleSnap?.mode===4 && bleSnap.active) {
+        const el=bleSnap.elapsed??0;
+        if(el!==lastBleElapsed) {
+          lastBleElapsed=el;
+          if(bleSnap.targetRssi!=null) {
+            bleTrackChart.push({value:bleSnap.targetRssi});
+            if(bleTrackChart.length>60) bleTrackChart.shift();
+          }
+        }
+      }
+      if(["ble","bleDetail","bleTrack","bleOptions"].includes(route)) dirty=true;
+    }
+    const nextCap=board.capture||null;
+    const nextCapVersion=nextCap?.version??-1;
+    if(nextCapVersion!==capVersion || nextCap!==capSnap) {
+      capSnap=nextCap;
+      capVersion=nextCapVersion;
+      capPending=false;
+      if(Array.isArray(capSnap?.packetsList)) { capPkts=capSnap.packetsList; capModePicked=false; }
+      else if(capSnap?.active) { capPkts=[]; capActivePkt=null; capModePicked=false; }
+      if(["capture","captureOptions","captureTargets","captureBrowse"].includes(route)) dirty=true;
+    }
+    if((board.scanDuration||15)!==scanDur || (board.chanHop??1)!==scanHop || (board.fixedChannel||1)!==fixedCh) {
+      scanDur=board.scanDuration||15;
+      scanHop=board.chanHop??1;
+      fixedCh=board.fixedChannel||1;
+      if(route==="wifi" || route==="dual" || route==="wifiOptions" || route==="channelControl") dirty=true;
     }
     if(stats!==board.stats) {
       const next=board.stats;
@@ -60,7 +173,7 @@ export function preview(board,changeLanguage) {
       if(next && next.syncs>(stats?.syncs??0)) event("sync");
       if(!!next?.fix!==!!stats?.fix) event(next?.fix?"fix":"usbFix");
       stats=next;
-      if(["device","gps","console","ble"].includes(route)) dirty=true;
+      if(["device","gps","console"].includes(route)) dirty=true;
     }
     if(lastMv!==board.mv || lastMinute!==board.minute) {
       lastMv=board.mv;
@@ -75,10 +188,392 @@ export function preview(board,changeLanguage) {
 
   const networkButton=()=>button("network",t("join"));
   const stateLabel=()=>t(status===2 && !current?"noReading":states[status]);
+  const currentAp=()=>scannedAps.find(a=>a.bssid===activeAp)??null;
+  const isScanning=(mode)=>Boolean((scanSnap?.active && scanSnap.mode===mode) || pendingMode===mode);
+  function mapTarget() {
+    if(mapTargetBssid) {
+      const hit=scannedAps.find(a=>a.bssid===mapTargetBssid);
+      if(hit) return hit;
+    }
+    if(current) {
+      const matched=scannedAps.find(a=>(a.ssid||"")===current.name && a.band===current.band);
+      if(matched) return matched;
+    }
+    if(scannedAps.length) return scannedAps[0];
+    if(current) return {bssid:"00:00:00:00:00:00",ssid:current.name,band:current.band,channel:current.channel,rssi:current.rssi};
+    return null;
+  }
+  function listeningCurrentLink() {
+    const tgt=mapTarget();
+    return Boolean(tgt && current && status===2 && ((tgt.ssid||"")===current.name && tgt.band===current.band || tgt.bssid==="00:00:00:00:00:00"));
+  }
+  function mapLiveRssi() {
+    if(!mapListen) return null;
+    if(listeningCurrentLink()) return current?.rssi??null;
+    if(isScanning(11)) return scanSnap?.targetRssi ?? mapTarget()?.rssi ?? null;
+    return null;
+  }
+  function mapSurveyPoints() {
+    const tgt=mapTarget();
+    return tgt?mapPoints.filter(p=>p.bssid===tgt.bssid && p.mode===mapPos):[];
+  }
+  function stopMapListen() {
+    if(!mapListen) return;
+    mapListen=false;
+    if(isScanning(11)) { pendingMode=0; board.scanCmd=2; }
+  }
+  function startMapListen() {
+    const tgt=mapTarget();
+    if(!tgt) return;
+    mapListen=true;
+    if(listeningCurrentLink()) return;
+    if(tgt.bssid==="00:00:00:00:00:00") return;
+    pendingMode=11;
+    board.scanTarget=tgt.bssid;
+    board.scanChannel=tgt.channel||1;
+    board.scanCmd=11;
+  }
+  function saveMapPoints() {
+    board.mapPoints=mapPoints.slice();
+    mapPointsRef=board.mapPoints;
+    board.mapSave=mapPoints.slice();
+  }
+  function pointLabel(p) {
+    return mapPos==="geo"?p.y.toFixed(5)+", "+p.x.toFixed(5):p.x.toFixed(1)+", "+p.y.toFixed(1)+" m";
+  }
+  function projectMapData(w,h,full) {
+    const example=mapMode==="example";
+    const data=example?mapSample:mapSurveyPoints();
+    const geo=!example && mapPos==="geo";
+    const factor=geo?111320:1;
+    const xScale=geo?factor*Math.max(0.01,Math.cos(mapY*Math.PI/180)):1;
+    const xs=data.map(p=>p.x), ys=data.map(p=>p.y);
+    if(!example) { xs.push(mapX); ys.push(mapY); }
+    const minX=xs.length?Math.min(...xs):0, maxX=xs.length?Math.max(...xs):0;
+    const minY=ys.length?Math.min(...ys):0, maxY=ys.length?Math.max(...ys):0;
+    const dataW=(maxX-minX)*xScale, dataH=(maxY-minY)*factor;
+    let scale, grid, canZoomIn=false, canZoomOut=false;
+    if(!full) {
+      const padX=example?28:40, padY=example?22:28, minSpan=example?0.034:0.042;
+      const span=Math.max(dataW/Math.max(1,w-padX),dataH/Math.max(1,h-padY),minSpan);
+      scale=1/span;
+      grid=2**Math.ceil(Math.log2(16/scale));
+    } else {
+      const baseSpan=Math.max(dataW/Math.max(1,w-(example?28:64)),dataH/Math.max(1,h-(example?24:48)),0.034);
+      grid=2**Math.ceil(Math.log2(16*baseSpan));
+      const padCells=(example?0.5:2)+mapZoomDelta;
+      const rawW=dataW+2*padCells*grid, rawH=dataH+2*padCells*grid;
+      scale=Math.min(w/Math.max(grid,rawW),h/Math.max(grid,rawH));
+      canZoomIn=rawW>grid || rawH>grid;
+      canZoomOut=Math.max(4,Math.round(grid*scale))>=6 && mapZoomDelta<16;
+    }
+    const originX=(minX+maxX)/2, originY=(minY+maxY)/2;
+    const baseCenter=full && mapZoomDelta<0?(data[mapMarker]??(!example?{x:mapX,y:mapY}:null)):null;
+    const cx=full && mapCenter?mapCenter.x:(baseCenter?.x??originX);
+    const cy=full && mapCenter?mapCenter.y:(baseCenter?.y??originY);
+    const project=p=>({px:w/2+(p.x-cx)*xScale*scale, py:h/2-(p.y-cy)*factor*scale});
+    const unproject=(px,py)=>({
+      x:Number(((px-w/2)/scale/xScale+cx).toFixed(geo?6:1)),
+      y:Number(((h/2-py)/scale/factor+cy).toFixed(geo?6:1))
+    });
+    const gridStep=Math.max(4,Math.round(grid*scale));
+    const anchor=project({x:originX,y:originY});
+    const pts=data.map(p=>({...project(p),rssi:p.rssi}));
+    const cur=project({x:mapX,y:mapY});
+    const walls=example?mapSampleWalls.map(([x0,y0,x1,y1])=>{
+      const a=project({x:x0,y:y0}), b=project({x:x1,y:y1});
+      return [a.px,a.py,b.px,b.py];
+    }):[];
+    const rssis=data.map(p=>p.rssi);
+    let minRssi=rssis.length?Math.min(...rssis):-100;
+    let maxRssi=rssis.length?Math.max(...rssis):-20;
+    if(minRssi===maxRssi) { minRssi-=1; maxRssi+=1; }
+    const pt=data[mapMarker];
+    const hintCoord=pt?pointLabel(pt):(!example?(geo?mapY.toFixed(4)+", "+mapX.toFixed(4):mapX.toFixed(1)+", "+mapY.toFixed(1)+" m"):"");
+    const hintInfo=pt?pt.rssi+" dBm":t("mapHint");
+    const hintTone=pt?"green":"gray";
+    mapProj={x:8,y:full?302:327,w,h,scale,xScale,factor,cx,cy,project,unproject,data};
+    return {pts,walls,minRssi,maxRssi,selected:pt?mapMarker:-1,showCursor:!example && !pt,
+      gridStep,gridOx:anchor.px,gridOy:anchor.py,curX:cur.px,curY:cur.py,
+      hintCoord,hintInfo,hintTone,canZoomIn,canZoomOut};
+  }
+  function resolveMotionTarget() {
+    if(csiMode==="selftest") {
+      return current ? {bssid:"",ssid:current.name,band:current.band,channel:current.channel,rssi:current.rssi,isCurrent:true} : null;
+    }
+    if(csiTargetBssid==="current" && current) {
+      return {bssid:"",ssid:current.name,band:current.band,channel:current.channel,rssi:current.rssi,isCurrent:true};
+    }
+    if(csiTargetBssid) {
+      const hit=scannedAps.find(a=>a.bssid===csiTargetBssid);
+      if(hit) return {...hit,isCurrent:Boolean(current && hit.ssid===current.name && hit.band===current.band)};
+    }
+    if(current) return {bssid:"",ssid:current.name,band:current.band,channel:current.channel,rssi:current.rssi,isCurrent:true};
+    if(scannedAps.length) {
+      const best=[...scannedAps].sort((a,b)=>b.rssi-a.rssi)[0];
+      return {...best,isCurrent:false};
+    }
+    return null;
+  }
+  function stopCsi() {
+    if(csiSnap?.active || csiPending) {
+      csiPending=false;
+      board.csiCmd=3;
+    }
+  }
+  function csiUiData() {
+    const running=Boolean(csiSnap?.active || csiPending);
+    const tgt=resolveMotionTarget();
+    const targetLabel=(running && csiSnap?.targetSsid) ? csiSnap.targetSsid : (tgt ? (tgt.ssid||t("hiddenSsid")) : t("noTarget"));
+    const rightLabel=running ? ("CH "+(csiSnap?.channel||tgt?.channel||1)) : (tgt ? (tgt.isCurrent?t("csiCurrent"):"CH "+(tgt.channel||1)) : "—");
+    const rightTone=(!running && tgt?.isCurrent)?"green":tgt?"aqua":"gray";
+    const hasHist=Boolean(csiSnap?.history?.length);
+    const st=running ? (csiSnap?.state??1) : (csiSnap ? (csiSnap.state||0) : 0);
+    const stateKeys=["csiIdle","csiCal","csiLowData","csiStill","csiPossible","csiDetected"];
+    const stateTones=["gray","blue","gray","green","orange","pink"];
+    const showScore=(running || hasHist || Boolean(csiSnap?.done)) && st!==1 && (csiSnap?.calPct??0)>=100;
+    let hint=t("csiWaitHint"), hintTone="gray";
+    if(csiLocalErr) { hint=t(csiLocalErr); hintTone="orange"; }
+    else if(csiSnap?.error==="net") { hint=t("csiErrNet"); hintTone="orange"; }
+    else if(csiSnap?.error==="gw") { hint=t("csiErrGw"); hintTone="orange"; }
+    else if(csiSnap?.error) { hint=t("csiErrStart"); hintTone="pink"; }
+    else if(!running && csiSnap?.done) { hint=t("csiDoneHint"); hintTone="green"; }
+    else if(running && st===1) { hint=t("csiCalHint"); hintTone="aqua"; }
+    else if(running && (csiSnap?.rate??0)===0) {
+      if((csiSnap?.legacy11b??0)>0 && (csiSnap?.targetOther??0)===0) { hint=t("csi11bHint"); hintTone="orange"; }
+      else if((csiSnap?.rawCsi??0)>0 && (csiSnap?.targetCsi??0)===0) { hint=t("csiOtherHint"); hintTone="orange"; }
+      else { hint=t("csiNoDataHint"); hintTone="gray"; }
+    } else if(running) {
+      hint="A:"+(csiSnap?.amp??0)+" P:"+(csiSnap?.phase??0)+" C:"+(csiSnap?.corr??0)+" · "+t("csiActiveHint");
+      hintTone=st===5?"pink":st===4?"orange":"green";
+    } else if(hasHist) {
+      hint="A:"+(csiSnap?.amp??0)+" P:"+(csiSnap?.phase??0)+" C:"+(csiSnap?.corr??0);
+    }
+    const el=csiSnap?.elapsed??0;
+    const elapsedStr=pad(Math.floor(el/60))+":"+pad(el%60);
+    return {
+      title:t("motion"), mode:running?(csiSnap?.mode||csiMode):csiMode, active:running,
+      targetLabel, rightLabel, rightTone, hasTarget:Boolean(tgt),
+      canStart:csiMode==="selftest" || Boolean(tgt),
+      score:csiSnap?.score??0, hasScore:showScore,
+      stateText:t(stateKeys[st]||"csiIdle"), stateTone:stateTones[st]||"gray",
+      calPct:running?(csiSnap?.calPct??0):100,
+      rel:(running || hasHist)?(csiSnap?.reliability??null):null,
+      rate:(running || hasHist)?(csiSnap?.rate??null):null,
+      elapsedStr, history:csiSnap?.history||[], hint, hintTone, t
+    };
+  }
+  const isBleScanning=m=>blePending===m || Boolean(bleSnap?.active && bleSnap.mode===m);
+  function resolveCapTarget() {
+    if(capTargetBssid==="current" && current) {
+      return {bssid:"",label:current.name,channel:current.channel||board.fixedChannel||1,isCurrent:true};
+    }
+    if(capTargetBssid && capTargetBssid!=="current") {
+      const hit=scannedAps.find(a=>a.bssid===capTargetBssid);
+      if(hit) return {bssid:hit.bssid,label:hit.ssid||hit.bssid,channel:hit.channel||board.fixedChannel||1,isCurrent:false};
+    }
+    const ch=current?.channel||board.fixedChannel||1;
+    return {bssid:"",label:t("capAllCh"),channel:ch,isCurrent:false};
+  }
+  function stopCapture() {
+    if(capSnap?.active || capPending) {
+      capPending=false;
+      board.capCmd=2;
+    }
+  }
+  function capUiData() {
+    const active=Boolean(capSnap?.active || capPending);
+    const tgt=resolveCapTarget();
+    const pkts=capSnap?.packets??0;
+    const dur=active?(capSnap?.duration??capDuration):capDuration;
+    const el=capSnap?.elapsed??0;
+    let timeStr="—";
+    if(active || pkts>0) {
+      const sec=dur>0&&active?Math.max(0,dur-el):el;
+      timeStr=pad(Math.floor(sec/60))+":"+pad(sec%60);
+    } else {
+      timeStr=capDuration?capDuration+t("secUnit"):t("capManual");
+    }
+    let stateKey="capReady", stateTone="gray";
+    if(active) { stateKey="capRec"; stateTone="pink"; }
+    else if(capSnap?.full) { stateKey="capFull"; stateTone="orange"; }
+    else if(capSnap?.exported) { stateKey="capExported"; stateTone="aqua"; }
+    else if(pkts>0) { stateKey="capDone"; stateTone="green"; }
+    let hint=t("capModeHint"+capMode), hintTone="gray";
+    if(capSnap?.error==="usb") { hint=t("capErrUsb"); hintTone="orange"; }
+    else if(capSnap?.error==="radio") { hint=t("capErrRadio"); hintTone="pink"; }
+    else if(capSnap?.error==="mem") { hint=t("capErrMem"); hintTone="pink"; }
+    else if(capSnap?.error==="empty") { hint=t("capErrEmpty"); hintTone="orange"; }
+    else if(active) { hint=t("capHintRec"); hintTone="pink"; }
+    else if(capSnap?.exported && !capModePicked) { hint=t("capHintExported"); hintTone="aqua"; }
+    else if(pkts>0 && !capModePicked) { hint=t("capHintDone"); hintTone="green"; }
+    return {
+      title:t("capture"), active, mode:active?(capSnap?.mode??capMode):capMode,
+      targetLabel:tgt.label, channel:active?(capSnap?.channel||tgt.channel):tgt.channel,
+      packets:pkts, mgmt:capSnap?.mgmt??0, ctrl:capSnap?.ctrl??0, data:capSnap?.data??0,
+      events:(capSnap?.deauth??0)+(capSnap?.eapol??0),
+      pps:capSnap?.pps??0, bytes:capSnap?.bytes??0, capacity:capSnap?.capacity||(512*1024),
+      progress:capSnap?.progress??0, full:Boolean(capSnap?.full),
+      timeStr, stateText:t(stateKey), stateTone, hint, hintTone, t
+    };
+  }
+  const bleProgress=()=>{
+    if(bleSnap?.active && bleSnap.mode===1) {
+      const dur=bleSnap.duration||board.bleDuration||15;
+      return bleSnap.progress!=null?bleSnap.progress:Math.min(1,(bleSnap.elapsed||0)/Math.max(1,dur));
+    }
+    return blePending===1?0:null;
+  };
+  function currentBleDev() {
+    return bleDevs.find(d=>d.addr===bleActiveAddr) || null;
+  }
+  function bleTagLabel(tag) {
+    if(tag==="airtag") return t("bleAirTag");
+    if(tag==="flipper") return t("bleFlipper");
+    if(tag==="skimmer") return t("bleSkimmer");
+    if(tag==="audio") return t("bleAudio");
+    return t("bleNormal");
+  }
+  function filterBleDevs() {
+    const q=bleSearch.toLowerCase();
+    const isAlert=d=>d.tag==="airtag" || d.tag==="flipper" || d.tag==="skimmer";
+    visibleRows=bleDevs
+      .filter(d=>{
+        if(bleFilter==="named" && !d.name) return false;
+        if(bleFilter==="alerts" && !isAlert(d)) return false;
+        if(q && !((d.name||"")+" "+d.addr+" "+(d.vendor||"")).toLowerCase().includes(q)) return false;
+        return true;
+      })
+      .sort((a,b)=>(b.selected?1:0)-(a.selected?1:0) || (bleSort==="strongest"?b.rssi-a.rssi:a.rssi-b.rssi));
+    return visibleRows;
+  }
+  function startBleScan() { blePending=1; top=0; resetTop=true; board.bleCmd=1; }
+  function stopBle() {
+    if(bleSnap?.active || blePending) {
+      blePending=0;
+      board.bleCmd=2;
+    }
+  }
+  function startBleTrack(dev) {
+    if(!dev) return;
+    blePending=4;
+    bleTrackChart=[];
+    lastBleElapsed=-1;
+    board.bleTarget=dev.addr;
+    board.bleCmd=4;
+  }
+  const scanProgress=()=>{
+    if(scanSnap?.active) {
+      const dur=scanSnap.duration||board.scanDuration||15;
+      return scanSnap.progress!=null?scanSnap.progress:Math.min(1,(scanSnap.elapsed||0)/Math.max(1,dur));
+    }
+    return pendingMode===1 || pendingMode===10?0:null;
+  };
   function wifiToolbar(disabled) {
     const tabs=["","2.4G","5G"].map(v=>'<button '+(disabled?'disabled':'data-do="band:'+v+'" aria-pressed="'+(band===v)+'"')+'>'+(v||t("all"))+"</button>").join("");
     const filter=button("search","","search"+(!disabled && search?" filtered":""),disabled);
     return block("wifi-toolbar",block("tabs",tabs)+filter);
+  }
+  function filterAps() {
+    const q=search.toLowerCase();
+    visibleRows=scannedAps
+      .filter(item=>(!markedOnly || item.selected) && (!band||item.band===band) && ((item.ssid||t("hiddenSsid"))+" "+item.bssid).toLowerCase().includes(q))
+      .sort((a,b)=>(b.selected?1:0)-(a.selected?1:0) || (scanSort==="strongest"?b.rssi-a.rssi:a.rssi-b.rssi));
+    return visibleRows;
+  }
+  function dualGroups() {
+    const groups=new Map();
+    for(const ap of scannedAps) {
+      const key=ap.ssid||("hidden:"+ap.bssid);
+      let g=groups.get(key);
+      if(!g) { g={ssid:ap.ssid,bssid:ap.bssid,r24:null,r5:null,marked:false}; groups.set(key,g); }
+      if(ap.selected) g.marked=true;
+      if(ap.band==="2.4G" && (!g.r24 || ap.rssi>g.r24.rssi)) g.r24=ap;
+      if(ap.band==="5G" && (!g.r5 || ap.rssi>g.r5.rssi)) g.r5=ap;
+    }
+    return [...groups.values()]
+      .filter(g=>dualBand==="2.4G"?g.r24:dualBand==="5G"?g.r5:true)
+      .sort((a,b)=>{
+        const am=a.marked?1:0, bm=b.marked?1:0;
+        if(am!==bm) return bm-am;
+        const ad=a.r24 && a.r5?1:0, bd=b.r24 && b.r5?1:0;
+        if(ad!==bd) return bd-ad;
+        return Math.max(b.r24?.rssi??-127,b.r5?.rssi??-127)-Math.max(a.r24?.rssi??-127,a.r5?.rssi??-127);
+      });
+  }
+  function formatDualGroup(g) {
+    const winner=g.r24 && g.r5?(g.r5.rssi===g.r24.rssi?t("same"):(g.r5.rssi>g.r24.rssi?"5G +":"2.4G +")+Math.abs(g.r5.rssi-g.r24.rssi)+" dB"):"";
+    const label=(g.ssid?g.ssid:t("hiddenSsid")+" · "+g.bssid.slice(-5))+(g.marked?" ✓":"");
+    const bands=[];
+    [g.r24,g.r5].forEach((d,i)=>{
+      if(!d) return;
+      const base=dualBase?.[d.bssid];
+      const delta=base!=null?d.rssi-base:null;
+      bands.push({
+        band:d.band+" · CH "+d.channel,
+        val:d.rssi+(delta!=null?" ("+(delta>0?"+":"")+delta+")":"")+" dBm",
+        tone:i?"green":"blue"
+      });
+    });
+    return {label,winner,bands};
+  }
+  function wifiScanPage() {
+    if(isScanning(1)) {
+      const dur=scanSnap.duration||board.scanDuration||15;
+      const left=Math.max(0,dur-(scanSnap.elapsed||0));
+      return wifiToolbar(true)+block("scroll",
+        panel(read(t("scanning"),"CH "+(scanSnap.channel||1),"aqua")+block("track","")+
+          block("pair",metric(t("remaining"),left+t("secUnit"),"blue")+metric(t("foundAps"),String(scanSnap.apCount??0),"green")))+
+        block("note marquee",t("scanWaitNote")))+
+        block("actions",button("stopScan",t("stopScan"),"danger")+button("go:wifiOptions",icon("gear"),"icon",true));
+    }
+    if(scannedAps.length) {
+      filterAps();
+      const list=visibleRows.map((item,i)=>{
+        const label=escape(item.ssid||t("hiddenSsid"));
+        const meta=item.band+" · CH "+item.channel+" · "+item.auth+(item.stations?" · "+item.stations+" STA":"")+(item.selected?" ✓":"");
+        return '<button class="row" data-do="ap:'+i+'">'+bars(item.rssi)+'<span>'+label+"<small>"+meta+"</small></span><b>"+item.rssi+"</b>"+icon("next")+"</button>";
+      }).join("");
+      const action=search?button("clearSearch",t("clearSearch")):markedOnly && !visibleRows.length?button("toggleMarked",t("showAll")):button("startScan",t("rescan"),"primary");
+      return wifiToolbar(false)+block("scroll wifi-results",list||block("empty",t("empty")))+
+        block("actions",action+button("go:wifiOptions",icon("gear"),"icon"));
+    }
+    const ready=hasScanned?t("noAps"):t("scanDuration")+" "+(board.scanDuration||15)+t("secUnit")+" · "+t("scanReady");
+    return wifiToolbar(true)+block("scroll",block("scan-status","<b>"+t("wifi")+"</b><span>"+ready+"</span>"))+
+      block("actions",button("startScan",t("startScan"),"primary")+button("go:wifiOptions",icon("gear"),"icon"));
+  }
+  function apDetailPage() {
+    const ap=currentAp();
+    if(!ap) return frame(t("apDetail"),block("empty",t("noAps")),button("back",t("back")));
+    const tone=ap.rssi>-60?"green":ap.rssi>-72?"blue":"orange";
+    const markedCount=scannedAps.filter(a=>a.selected).length;
+    return frame(t("apDetail"),
+      panel(block("network-name",escape(ap.ssid||t("hiddenSsid")))+
+        read("BSSID",ap.bssid)+
+        read(t("band"),ap.band+" · CH "+ap.channel,"aqua")+
+        read(t("strength"),ap.rssi+" dBm",tone)+
+        read(t("security"),ap.auth)+
+        read(t("frames"),ap.frames??0)+
+        read(t("stations"),ap.stations??0))+
+      block("caption",t("scanTools"))+
+      row("lan",t("apStations"),"go:apStations")+
+      row("dual",t("apPackets"),"go:apPackets")+
+      row("console",t("apRaw"),"go:apRaw")+
+      row("search",t("apProbes"),"go:apProbes")+
+      (markedCount?optRow("lan",t("markedMonitor"),markedCount+" AP","go:markedMonitor"):""),
+      button("selectAp",t(ap.selected?"unselectAp":"selectAp"),"")+
+      button("connectAp",t("connect"),"primary",!ap.ssid || status===1 || status===2));
+  }
+  function apToolPage(modeId, titleKey, startAction, startLabelKey, bodyHtml, noteKey) {
+    const running=isScanning(modeId);
+    const ap=currentAp();
+    const dur=(scanSnap?.active?scanSnap.duration:0)||board.scanDuration||15;
+    const el=(scanSnap?.active && scanSnap.mode===modeId)?(scanSnap.elapsed||0):0;
+    const left=Math.max(0,dur-el);
+    const ch=(scanSnap?.active && scanSnap.mode===modeId && scanSnap.channel)?scanSnap.channel:(modeId===9?(board.fixedChannel||1):(ap?.channel||1));
+    const head=running?panel(read(t("observing"),"CH "+ch+" · "+left+t("secUnit"),"aqua")+block("track","")):"";
+    const action=running?button("stopScan",t("stopObserve"),"danger"):button(startAction,t(startLabelKey),"primary");
+    return frame(t(titleKey),head+bodyHtml+note(t(noteKey)),action,modeId===5 || modeId===9?"chart-box":"");
   }
   function myWifi() {
     visibleRows=history.filter(item=>(!band||item.band===band) && item.name.toLowerCase().includes(search.toLowerCase()));
@@ -94,9 +589,80 @@ export function preview(board,changeLanguage) {
   function view() {
     const title=t(route);
     if(editor) return frame(t("search"),"");
-    if(route==="wifi") return wifiToolbar(true)+
-      block("scroll",block("scan-status","<b>"+title+"</b><span>"+t("scanUnavailable")+"</span>"))+
-      block("actions",button("",t("startScan"),"primary",true)+button("network",icon("gear"),"icon"));
+    if(route==="wifi") return wifiScanPage();
+    if(route==="wifiOptions") {
+      const markedCount=scannedAps.filter(a=>a.selected).length;
+      const fixCh=board.fixedChannel||1;
+      return frame(title,
+        optRow("wait",t("scanDuration"),(board.scanDuration||15)+t("secUnit"),"cycleDuration")+
+        optRow("dual",t("channelControl"),"CH "+fixCh+" · "+t(board.chanHop?"enabled":"disabled"),"go:channelControl")+
+        optRow("search",t("markedOnly"),t(markedOnly?"enabled":"disabled"),"toggleMarked")+
+        optRow("lan",t("markedMonitor"),markedCount+" AP","go:markedMonitor")+
+        optRow("dual",t("sortOrder"),t(scanSort),"toggleSort")+
+        row("wifi",t("join"),"network")+
+        button("clearScan",t("clearScan"),"danger",!scannedAps.length));
+    }
+    if(route==="channelControl") {
+      const fixCh=board.fixedChannel||1;
+      const curCh=(scanSnap?.active && scanSnap.channel)?scanSnap.channel:fixCh;
+      const tabs=["2.4G","5G"].map(b=>'<button data-do="chBand:'+b+'" aria-pressed="'+(chBand===b)+'">'+b+"</button>").join("");
+      const list=(chBand==="5G"?ch5:ch24).map(ch=>optRow("dual","CH "+ch,ch===fixCh?"✓":"","setCh:"+ch)).join("");
+      return frame(title,
+        panel(read(t("currentChannel"),"CH "+curCh+" · "+(curCh>14?"5G":"2.4G"),"aqua")+
+          read(t("chanHop"),t(board.chanHop?"enabled":"disabled"),board.chanHop?"green":"orange"))+
+        block("tabs",tabs)+list+note(t("channelNote")),
+        button("toggleHop",t(board.chanHop?"lockChannel":"enableHop"),"primary"));
+    }
+    if(route==="markedMonitor") {
+      const targets=scannedAps.filter(a=>a.selected);
+      if(!targets.length) return frame(title,block("empty",t("noMarked"))+note(t("markedNote")));
+      const bssids=new Set(targets.map(a=>a.bssid));
+      const wait=pendingMode===9;
+      const pps=wait?0:(scanSnap?.pps??0), peak=wait?0:(scanSnap?.peakPps??0), total=wait?0:(scanSnap?.totalPkts??0);
+      const mgmt=wait?0:(scanSnap?.mgmtPkts??0), ctrl=wait?0:(scanSnap?.ctrlPkts??0), data=wait?0:(scanSnap?.dataPkts??0);
+      const stas=scannedStations.filter(s=>bssids.has(s.ap));
+      const apRows=targets.map(a=>read(escape(a.ssid||t("hiddenSsid")),"CH "+a.channel+" · "+a.rssi+" dBm · "+(a.frames??0))).join("");
+      const staRows=stas.map(s=>read(s.mac,s.rssi+" dBm · "+s.frames)).join("");
+      return apToolPage(9,"markedMonitor","startMarked","startMarked",
+        panel(block("pair",metric(t("pktRate"),pps+"/s","blue")+metric(t("peakRate"),peak+"/s","green"))+
+          block("chart","")+read(t("totalPkts"),total+" · "+mgmt+"/"+ctrl+"/"+data))+
+        block("caption",t("markedTargets"))+panel(apRows)+
+        block("caption",t("stations"))+(staRows?panel(staRows):block("empty",t(isScanning(9)?"observing":"noStations"))),"markedNote");
+    }
+    if(route==="apDetail") return apDetailPage();
+    if(route==="apStations") {
+      const ap=currentAp();
+      const list=scannedStations.filter(s=>s.ap===activeAp).map(s=>read(s.mac,s.rssi+" dBm · "+s.frames)).join("");
+      return apToolPage(4,"apStations","startStations","scanStations",
+        (ap?panel(block("network-name",escape(ap.ssid||t("hiddenSsid")))+read(t("channelLock"),"CH "+ap.channel,"aqua")):"")+
+        (list?panel(list):block("empty",t(isScanning(4)?"observing":"noStations"))),"stationsNote");
+    }
+    if(route==="apPackets") {
+      const ap=currentAp();
+      const wait=pendingMode===5;
+      const pps=wait?0:(scanSnap?.pps??0), peak=wait?0:(scanSnap?.peakPps??0), total=wait?0:(scanSnap?.totalPkts??0);
+      return apToolPage(5,"apPackets","startPackets","startCount",
+        panel((ap?block("network-name",escape(ap.ssid||t("hiddenSsid"))):"")+
+          block("pair",metric(t("pktRate"),pps+"/s","blue")+metric(t("peakRate"),peak+"/s","green"))+
+          block("chart","")+read(t("totalPkts"),total)),"packetsNote");
+    }
+    if(route==="apRaw") {
+      const ap=currentAp();
+      const wait=pendingMode===6;
+      const pps=wait?0:(scanSnap?.pps??0), total=wait?0:(scanSnap?.totalPkts??0);
+      return apToolPage(6,"apRaw","startRaw","startRaw",
+        block("pair",metric(t("pktRate"),pps+"/s","blue")+metric(t("totalPkts"),total,"green"))+
+        panel((ap?read(t("channelLock"),"CH "+ap.channel,"aqua"):"")+
+          read(t("mgmtFrames"),wait?0:(scanSnap?.mgmtPkts??0))+
+          read(t("ctrlFrames"),wait?0:(scanSnap?.ctrlPkts??0))+
+          read(t("dataFrames"),wait?0:(scanSnap?.dataPkts??0))+
+          read(t("targetFrames"),wait?0:(scanSnap?.targetPkts??0),"green")),"rawNote");
+    }
+    if(route==="apProbes") {
+      const list=scannedProbes.map(p=>read(escape(p.ssid),p.rssi+" dBm · ×"+p.count)).join("");
+      return apToolPage(7,"apProbes","startProbes","startProbes",
+        list?panel(list):block("empty",t(isScanning(7)?"observing":"noProbes")),"probesNote");
+    }
     if(route==="myWifi") return myWifi();
     if(route==="linkOptions") return frame(title,
       panel(read(t("link"),stateLabel())+read(t("linkCount"),history.length))+
@@ -107,32 +673,131 @@ export function preview(board,changeLanguage) {
       return frame(t(item===current?"online":"saved"),panel(name(item)+read(t("band"),item.band)+
         read(t("channel"),item.channel)+read(t("strength"),db(item),"green")),action);
     }
-    if(route==="dual") {
-      const last=["2.4G","5G"].map(b=>{
-        const item=history.find(v=>v.band===b);
-        return panel(read(b,item?t(item===current?"online":"saved"):t("noBand"),item===current?"green":"gray")+
-          (item?name(item)+read(t("strength"),db(item)):""));
-      });
-      return frame(title,last.join("")+note(t("dualInfo")),networkButton(),"dual-view");
-    }
-    if(route==="lan" || route==="signal" || route==="map") {
+    if(route==="lan" || route==="signal") {
       if(!current) return frame(title,panel(read("Wi-Fi",stateLabel()))+note(t("connectFirst")),networkButton());
       if(route==="lan") return frame(title,panel(name(current)+read(t("local"),current.ip,"green")+
         read(t("gateway"),current.gateway)+read(t("mask"),current.mask)),networkButton());
-      if(route==="signal") {
-        const values=chart.map(p=>p.value).filter(v=>v!=null);
-        return frame(title,panel(name(current)+read(t("strength"),db(current),"green")+block("chart","")+
-          read(t("samples"),values.length))+(values.length?block("pair",metric(t("low"),Math.min(...values),"orange")+
-          metric(t("high"),Math.max(...values),"green")):note(t("noReading"))),button("restart",t("restart")),"chart-box");
-      }
-      return frame(title,read(t("strength"),db(current),"green")+block("map","")+note(t("gridInfo")),
-        button("record",t("record"),"primary",current.rssi==null)+button("clearGrid",t("clear"),"",!grid.length),"map-view");
+      const values=chart.map(p=>p.value).filter(v=>v!=null);
+      return frame(title,panel(name(current)+read(t("strength"),db(current),"green")+block("chart","")+
+        read(t("samples"),values.length))+(values.length?block("pair",metric(t("low"),Math.min(...values),"orange")+
+        metric(t("high"),Math.max(...values),"green")):note(t("noReading"))),button("restart",t("restart")),"chart-box");
     }
-    if(route==="motion" || route==="capture")
-      return frame(title,block("empty",t("inactive"))+panel(note(t(route+"Info"))));
-    if(route==="ble") return frame(title,panel(read(t("chip"),"ESP32-C5")+
-      read("BLE",stats?t(stats.ble?"supported":"unsupported"):"—","aqua"))+note(t("bleInfo")));
-    if(route==="tools") return frame(title,keys.map(key=>row(key==="network" || key==="myWifi"?"wifi":key==="clock"?"wait":key,t(key),["language","network","clock"].includes(key)?key:"go:"+key)).join(""));
+    if(route==="mapSetup") {
+      const tgt=mapTarget();
+      const items=mapSurveyPoints();
+      const fix=stats?.fix;
+      const targetName=tgt?(tgt.ssid||t("hiddenSsid"))+" · "+tgt.band:t("noTarget");
+      return frame(t("mapSetup"),
+        optRow("wifi",t("mapTargets"),targetName,"go:mapTargets")+
+        optRow("map",t("position"),t(mapPos==="geo"?"outdoor":"indoor"),"toggleMapPos")+
+        (mapPos==="geo"?button("useGps",t("useGps"),"",!fix):"")+
+        optRow("wait",t("mapHistory"),items.length+t("pointsUnit"),"go:mapHistory")+
+        note(t("savedPoints")),
+        button("back",t("ok"),"primary"));
+    }
+    if(route==="mapTargets") {
+      const list=scannedAps.slice(0,24);
+      visibleRows=list;
+      const rows=list.map((ap,i)=>{
+        const meta=ap.band+" · CH "+ap.channel+(ap.bssid===mapTarget()?.bssid?" ✓":"");
+        return '<button class="row" data-do="pickMapTarget:'+i+'">'+bars(ap.rssi)+"<span>"+escape(ap.ssid||t("hiddenSsid"))+"<small>"+meta+"</small></span><b>"+ap.rssi+"</b>"+icon("next")+"</button>";
+      }).join("");
+      return frame(t("mapTargets"),rows||block("empty",t("noTarget")),button("back",t("back")));
+    }
+    if(route==="mapHistory") {
+      const items=mapSurveyPoints();
+      const rows=items.map((p,i)=>'<button class="row" data-do="pickMapPt:'+i+'"><span>'+pointLabel(p)+"<small>"+(p.mode==="geo"?t("outdoor"):t("indoor"))+"</small></span><b>"+p.rssi+" dBm</b>"+icon("next")+"</button>").reverse().join("");
+      return frame(t("mapHistory"),rows||block("empty",t("empty")),button("clearMap",t("clear"),"danger",!items.length));
+    }
+    if(route==="motionTargets") {
+      const list=scannedAps.slice(0,24).sort((a,b)=>b.rssi-a.rssi);
+      visibleRows=list;
+      const tgt=resolveMotionTarget();
+      const curRow=current ? '<button class="row" data-do="pickCsiTarget:current">'+icon("wifi")+"<span>"+escape(current.name)+"<small>"+current.band+" · CH "+current.channel+(tgt?.isCurrent?" ✓":"")+"</small></span><b>"+t("csiCurrent")+"</b>"+icon("next")+"</button>" : "";
+      const rows=list.map((ap,i)=>{
+        const meta=ap.band+" · CH "+ap.channel+(ap.bssid===tgt?.bssid?" ✓":"");
+        return '<button class="row" data-do="pickCsiTarget:'+i+'">'+bars(ap.rssi)+"<span>"+escape(ap.ssid||t("hiddenSsid"))+"<small>"+meta+"</small></span><b>"+ap.rssi+"</b>"+icon("next")+"</button>";
+      }).join("");
+      const acts=(current?"":button("network",t("network"),""))+button("go:wifi",t("csiScanNear"),"primary");
+      return frame(t("csiTargets"),curRow+rows||block("empty",t("noTarget")),acts);
+    }
+    if(route==="captureOptions") {
+      const durLbl=capDuration?capDuration+t("secUnit"):t("capManual");
+      const tgt=resolveCapTarget();
+      return frame(t("capOptions"),
+        optRow("wait",t("capDuration"),durLbl,"cycleCapDur")+
+        optRow("dual",t("channel"),"CH "+tgt.channel,"go:channelControl")+
+        optRow("wifi",t("capScope"),tgt.label,"go:captureTargets")+
+        button("capExport",t("capExportUsb"),"",!(capSnap?.packets>0))+
+        button("capClear",t("capClear"),"danger",!(capSnap?.packets>0)),
+        button("back",t("ok"),"primary"));
+    }
+    if(route==="captureDetail") {
+      const p=capActivePkt;
+      if(!p) return frame(t("capDetailTitle"),block("empty",t("capNoFrames")),button("back",t("back")));
+      const tone=(p.deauth?"pink":p.eapol?"orange":p.kind==="Beacon"?"blue":p.kind?.startsWith("Probe")?"aqua":"green");
+      return frame(t("capDetailTitle"),
+        panel(read(t("capKind"),p.kind+" #"+p.seq,tone)+
+          read(t("capTime"),"+"+(p.tsMs/1000).toFixed(3)+t("secUnit"))+
+          read(t("capLen"),p.len+" B")+
+          (p.label?read("SSID",escape(p.label),"aqua"):"")+
+          (p.addr1?read("DA / RA",p.addr1):"")+
+          (p.addr2?read("SA / TA",p.addr2):"")+
+          (p.addr3?read("BSSID",p.addr3):"")+
+          (p.prot?read(t("security"),"Protected","orange"):""))+
+        (p.hex?panel(note(p.hex)):""),
+        button("capExport",t("capExportUsb"),"primary",!(capSnap?.packets>0)));
+    }
+    if(route==="captureTargets") {
+      const list=scannedAps.slice(0,24).sort((a,b)=>b.rssi-a.rssi);
+      visibleRows=list;
+      const allRow='<button class="row" data-do="pickCapTarget:all">'+icon("capture")+"<span>"+t("capAllCh")+"<small>CH "+(current?.channel||board.fixedChannel||1)+(!capTargetBssid?" ✓":"")+"</small></span>"+icon("next")+"</button>";
+      const curRow=current?'<button class="row" data-do="pickCapTarget:current">'+icon("wifi")+"<span>"+escape(current.name)+"<small>"+current.band+" · CH "+current.channel+(capTargetBssid==="current"?" ✓":"")+"</small></span><b>"+t("csiCurrent")+"</b>"+icon("next")+"</button>":"";
+      const rows=list.map((ap,i)=>{
+        const meta=ap.band+" · CH "+ap.channel+(ap.bssid===capTargetBssid?" ✓":"");
+        return '<button class="row" data-do="pickCapTarget:'+i+'">'+bars(ap.rssi)+"<span>"+escape(ap.ssid||t("hiddenSsid"))+"<small>"+meta+"</small></span><b>"+ap.rssi+"</b>"+icon("next")+"</button>";
+      }).join("");
+      return frame(t("capTargets"),allRow+curRow+rows,button("go:wifi",t("csiScanNear"),"primary"));
+    }
+    if(route==="bleDetail") {
+      const dev=currentBleDev();
+      if(!dev) return frame(t("bleDetail"),block("empty",t("bleNoDevs")),button("back",t("back")));
+      const tone=dev.rssi>-60?"green":dev.rssi>-75?"blue":"orange";
+      const isAlert=dev.tag==="airtag" || dev.tag==="flipper" || dev.tag==="skimmer";
+      const addrTypeLbl=t((dev.addrType&1)?"bleRandom":"blePublic");
+      return frame(t("bleDetail"),
+        panel(block("network-name",escape(dev.name||(dev.vendor?dev.vendor+" · "+dev.addr.slice(-5):t("bleUnnamed"))))+
+          read(t("bleAddr"),dev.addr+" · "+addrTypeLbl)+
+          read(t("strength"),dev.rssi+" dBm",tone)+
+          read(t("bleTag"),bleTagLabel(dev.tag),isAlert?"orange":"white")+
+          (dev.vendor?read(t("bleVendor"),dev.vendor,"aqua"):"")+
+          read(t("frames"),dev.frames??0)+
+          (dev.mfgId?read("Mfg ID","0x"+dev.mfgId.toString(16).padStart(4,"0").toUpperCase()):"")+
+          (dev.svcUuid?read("UUID","0x"+dev.svcUuid.toString(16).padStart(4,"0").toUpperCase()):"")),
+        button("selectBle",t(dev.selected?"unselectAp":"selectAp"),"")+button("go:bleTrack",t("bleTrack"),"primary"));
+    }
+    if(route==="bleTrack") {
+      const dev=currentBleDev();
+      const tracking=isBleScanning(4);
+      const curRssi=(tracking && bleSnap?.targetRssi!=null)?bleSnap.targetRssi:dev?.rssi??null;
+      const vals=bleTrackChart.map(p=>p.value);
+      const tone=curRssi==null?"gray":curRssi>-60?"green":curRssi>-75?"blue":"orange";
+      return frame(t("bleTrack"),
+        panel((dev?block("network-name",escape(dev.name||dev.addr)):"")+
+          read(t("strength"),curRssi==null?"—":curRssi+" dBm",tone)+
+          block("chart","")+
+          read(t("frames"),tracking?(bleSnap?.targetFrames??0):(dev?.frames??0)))+
+        (vals.length?block("pair",metric(t("low"),Math.min(...vals),"orange")+metric(t("high"),Math.max(...vals),"green")):"")+
+        note(t("bleTrackNote")),
+        button(tracking?"bleStop":"bleStartTrack",t(tracking?"stopObserve":"bleTrack"),tracking?"danger":"primary"),"chart-box");
+    }
+    if(route==="bleOptions") return frame(t("bleOptions"),
+      optRow("wait",t("scanDuration"),(board.bleDuration||15)+t("secUnit"),"cycleBleDur")+
+      optRow("ble",t("bleScanMode"),t((board.bleActive??1)?"bleActiveScan":"blePassiveScan"),"toggleBleActive")+
+      optRow("dual",t("sortOrder"),t(bleSort),"toggleBleSort")+
+      button("clearBle",t("clearScan"),"danger",!bleDevs.length && !bleActiveAddr),
+      button("back",t("ok"),"primary"));
+    if(route==="tools") return frame(title,keys.map(key=>row(key==="network" || key==="myWifi"?"wifi":key==="clock"?"wait":key==="channelControl"?"dual":key==="markedMonitor"?"lan":key,t(key),["language","network","clock"].includes(key)?key:"go:"+key)).join(""));
     if(route==="gps") {
       const fix=stats?.fix;
       return frame(title,fix?panel(read("UTC",fix.utc,"green")+read(t("lat"),fix.lat.toFixed(6)+"°")+
@@ -153,43 +818,141 @@ export function preview(board,changeLanguage) {
           read("USB",stats?t(stats.usb?"yes":"no"):"—")+read(t("internal"),memory(stats?.internal))+
           read(t("psram"),memory(stats?.psram))+read(t("screen"),"240 × 296")+
           read(t("rev"),stats?Math.floor(stats.revision/100)+"."+stats.revision%100:"—"))+
+        row("dual",t("channelControl"),"go:channelControl")+
         row("language",t("switchLanguage"),"language")+row("wait",t("clock"),"clock"));
     }
     return frame(title,block("empty",t("inactive")));
   }
 
+  function stopSubTool() {
+    if((subTools.includes(route) && ((scanSnap?.active && scanSnap.mode>=4) || pendingMode>=4)) ||
+       (route==="dual" && isScanning(10))) {
+      pendingMode=0;
+      board.scanCmd=2;
+    }
+    if(["map","plot","mapSetup","mapTargets","mapHistory"].includes(route)) stopMapListen();
+    if(route==="motion" || route==="motionTargets") stopCsi();
+    if(route==="capture" || route==="captureOptions" || route==="captureTargets") stopCapture();
+    if(route==="ble" || route==="bleTrack") stopBle();
+  }
   function go(id) {
     if(route) paths.push({route,top});
     route=id;
     top=0;
+    resetTop=false;
+    if(id==="channelControl") chBand=(board.fixedChannel||1)>14?"5G":"2.4G";
+    if(id==="plot") mapCenter=null;
     dirty=true;
   }
   function back() {
     dirty=true;
-    if(editor) editor=null;
-    else if(paths.length) ({route,top}=paths.pop());
-    else return "back";
+    if(editor) { editor=null; return "popNested"; }
+    if(!paths.length) stopSubTool();
+    else if((subTools.includes(route) && ((scanSnap?.active && scanSnap.mode>=4) || pendingMode>=4)) ||
+            (route==="bleTrack" && isBleScanning(4))) {
+      if(route==="bleTrack") stopBle();
+      else { pendingMode=0; board.scanCmd=2; }
+    }
+    resetTop=false;
+    if(paths.length) {
+      ({route,top}=paths.pop());
+      if(route==="wifi" && top===0 && scannedAps.length>6) wifiCap=6;
+      if(route==="ble" && top===0 && bleDevs.length>6) bleCap=6;
+      return "popNested";
+    }
+    return "back";
   }
-  function dispatch(action) {
+  function startApTool(cmd) {
+    if(cmd===9) {
+      if(!scannedAps.some(a=>a.selected)) return;
+      pendingMode=9;
+      pktChart=[];
+      lastPktElapsed=-1;
+      board.scanCmd=9;
+      return;
+    }
+    const ap=currentAp();
+    if(!ap) return;
+    pendingMode=cmd;
+    if(cmd===5) { pktChart=[]; lastPktElapsed=-1; }
+    if(cmd===7) scannedProbes=[];
+    board.scanTarget=ap.bssid;
+    board.scanChannel=ap.channel||1;
+    board.scanCmd=cmd;
+  }
+  function dispatch(action,tapX=0,tapY=0) {
+    if(action==="home") { stopSubTool(); return "home"; }
+    if(action==="network" || action==="clock") return action;
+    if(action==="back") {
+      if(editor || paths.length) return "popNested";
+      stopSubTool();
+      return "back";
+    }
     dirty=true;
-    if(action==="home" || action==="network" || action==="clock") return action;
-    if(action==="back") return back();
     if(action==="reconnect" && route==="detail" && (status===0 || status===3) && selected)
       return {reconnect:selected.name};
+    if(action==="startScan") board.scanCmd=1;
+    if(action==="startDual") { pendingMode=10; board.scanCmd=10; }
+    if(action==="stopScan") { pendingMode=0; board.scanCmd=2; }
+    if(action==="clearScan") {
+      scannedAps=[]; scannedStations=[]; scannedProbes=[]; hasScanned=false; markedOnly=false; dualBand=""; dualBase=null;
+      board.scanCmd=3;
+    }
+    if(action.startsWith("dualBand:")) { const b=action.slice(9); dualBand=dualBand===b?"":b; dualCap=Infinity; top=0; resetTop=true; }
+    if(action==="saveBase") { dualBase={}; dualCap=Infinity; for(const a of scannedAps) dualBase[a.bssid]=a.rssi; }
+    if(action==="clearBase") { dualBase=null; dualCap=Infinity; }
+    if(action==="cycleDuration") {
+      const idx=durations.indexOf(board.scanDuration||15);
+      board.scanDuration=durations[(idx+1)%durations.length];
+    }
+    if(action==="toggleSort") scanSort=scanSort==="strongest"?"weakest":"strongest";
+    if(action==="toggleMarked") { markedOnly=!markedOnly; top=0; resetTop=true; }
+    if(action==="toggleHop") board.chanHop=board.chanHop?0:1;
+    if(action.startsWith("chBand:")) { chBand=action.slice(7); top=0; resetTop=true; }
+    if(action.startsWith("setCh:")) { board.fixedChannel=Number(action.slice(6)); board.chanHop=0; }
+    if(action.startsWith("ap:")) {
+      const picked=visibleRows[Number(action.slice(3))];
+      if(picked) { activeAp=picked.bssid; go("apDetail"); return "pushNested"; }
+    }
+    if(action==="selectAp") {
+      const ap=currentAp();
+      if(ap) {
+        ap.selected=!ap.selected;
+        board.scanTarget=ap.bssid;
+        board.scanCmd=8;
+      }
+    }
+    if(action==="connectAp") {
+      const ap=currentAp();
+      if(ap?.ssid && (status===0 || status===3)) return {reconnect:ap.ssid};
+    }
+    if(action==="startStations") startApTool(4);
+    if(action==="startPackets") startApTool(5);
+    if(action==="startRaw") startApTool(6);
+    if(action==="startProbes") startApTool(7);
+    if(action==="startMarked") startApTool(9);
     if(action==="language") changeLanguage();
-    if(action.startsWith("go:")) go(action.slice(3));
-    if(action.startsWith("band:")) { band=action.slice(5); top=0; }
+    if(action.startsWith("go:")) {
+      const next=action.slice(3);
+      go(next);
+      if(toolModes[next]) startApTool(toolModes[next]);
+      if(next==="bleTrack") startBleTrack(currentBleDev());
+      return "pushNested";
+    }
+    if(action.startsWith("band:")) { band=action.slice(5); top=0; resetTop=true; }
     if(action.startsWith("detail:")) {
       selected=visibleRows[Number(action.slice(7))];
-      if(selected) go("detail");
+      if(selected) { go("detail"); return "pushNested"; }
     }
-    if(action==="clearHistory") history=current?[current]:[];
-    if(action==="clearSearch") { search=""; top=0; }
-    if(action==="search") editor={value:search,page:0};
+    if(action==="clearHistory") { history=current?[current]:[]; board.networkAction=4; }
+    if(action==="clearSearch") { if(route==="ble") bleSearch=""; else search=""; top=0; resetTop=true; }
+    if(action==="search") { editor={value:route==="ble"?bleSearch:search,page:0}; return "pushNested"; }
     if(editor && (action==="accept" || action==="type:accept")) {
-      search=editor.value;
-      editor=null;
+      if(route==="ble") { bleSearch=editor.value; bleCap=Infinity; }
+      else { search=editor.value; wifiCap=Infinity; }
       top=0;
+      resetTop=true;
+      return "popNested";
     }
     if(editor && action.startsWith("type:")) {
       const ch=action.slice(5);
@@ -201,28 +964,330 @@ export function preview(board,changeLanguage) {
     if(action==="restart") chart=[];
     if(action==="clearLog") events=[];
     if(action.startsWith("cell:")) cell=Number(action.slice(5));
-    if(action==="record" && current?.rssi!=null && current===board.link && board.networkState===2) grid[cell]=current.rssi;
+    if(action==="record") {
+      const tgt=mapTarget(), rssi=mapLiveRssi();
+      if(tgt && rssi!=null) {
+        mapPoints.push({bssid:tgt.bssid,mode:mapPos,rssi,x:mapX,y:mapY,ts:Math.floor(board.second||0)});
+        if(mapPoints.length>48) mapPoints.shift();
+        const filtered=mapSurveyPoints();
+        mapMarker=filtered.length-1;
+        saveMapPoints();
+      }
+    }
+    if(action.startsWith("mapMode:")) {
+      const nextMode=action.slice(8);
+      if(nextMode!==mapMode) {
+        if(nextMode==="example") stopMapListen();
+        mapMode=nextMode;
+        mapMarker=nextMode==="example"?5:-1;
+        mapZoomDelta=0;
+        mapCenter=null;
+      }
+    }
+    if(action==="mapTap" && mapProj) {
+      const lx=tapX-mapProj.x, ly=(tapY<296?tapY+296-48+top:tapY)-mapProj.y;
+      let best=-1, dist=mapMode==="example"?Infinity:8;
+      mapProj.data.forEach((p,i)=>{
+        const q=mapProj.project(p);
+        const d=Math.hypot(q.px-lx,q.py-ly);
+        if(d<=dist) { best=i; dist=d; }
+      });
+      mapMarker=best;
+      if(mapMode==="survey") {
+        const pt=best>=0?mapProj.data[best]:mapProj.unproject(lx,ly);
+        mapX=pt.x; mapY=pt.y;
+      }
+    }
+    if(action==="zoomIn") mapZoomDelta=Math.max(-16,mapZoomDelta-1);
+    if(action==="zoomOut") mapZoomDelta=Math.min(16,mapZoomDelta+1);
+    if(action==="toggleListen") {
+      if(mapListen) stopMapListen();
+      else startMapListen();
+    }
+    if(action==="toggleMapPos") {
+      mapPos=mapPos==="indoor"?"geo":"indoor";
+      mapMarker=-1;
+      mapCenter=null;
+      if(mapPos==="geo" && stats?.fix) {
+        mapX=Number(stats.fix.lon.toFixed(6));
+        mapY=Number(stats.fix.lat.toFixed(6));
+      } else {
+        mapX=0; mapY=0;
+      }
+    }
+    if(action==="useGps" && stats?.fix) {
+      mapX=Number(stats.fix.lon.toFixed(6));
+      mapY=Number(stats.fix.lat.toFixed(6));
+      mapMarker=-1;
+    }
+    if(action.startsWith("pickMapTarget:")) {
+      const picked=visibleRows[Number(action.slice(14))];
+      if(picked) {
+        if(mapListen) stopMapListen();
+        mapTargetBssid=picked.bssid;
+        mapMarker=-1;
+        mapCenter=null;
+        return "popNested";
+      }
+    }
+    if(action.startsWith("pickMapPt:")) {
+      const pts=mapSurveyPoints();
+      const pt=pts[Number(action.slice(10))];
+      if(pt) {
+        mapMarker=Number(action.slice(10));
+        mapX=pt.x; mapY=pt.y;
+        mapCenter=null;
+        back();
+        return "popNested";
+      }
+    }
+    if(action==="clearMap") {
+      const tgt=mapTarget();
+      if(tgt) {
+        mapPoints=mapPoints.filter(p=>!(p.bssid===tgt.bssid && p.mode===mapPos));
+        mapMarker=-1;
+        mapCenter=null;
+        saveMapPoints();
+      }
+    }
+    if(action.startsWith("csiMode:")) {
+      const next=action.slice(8);
+      if(!csiSnap?.active && !csiPending && (next==="passive" || next==="selftest")) {
+        csiMode=next;
+        csiLocalErr="";
+      }
+    }
+    if(action==="csiStart") {
+      csiLocalErr="";
+      const tgt=resolveMotionTarget();
+      if(csiMode==="selftest" && !tgt) {
+        csiLocalErr="csiErrNet";
+      } else if(tgt) {
+        csiPending=true;
+        board.csiTarget=tgt.bssid||"";
+        board.csiSsid=tgt.ssid||"";
+        board.csiChannel=tgt.channel||1;
+        board.csiCmd=csiMode==="selftest"?2:1;
+      }
+    }
+    if(action==="csiStop") stopCsi();
+    if(action==="csiRecal" && (csiSnap?.active || csiPending)) { board.csiCmd=4; }
+    if(action.startsWith("pickCsiTarget:")) {
+      const key=action.slice(14);
+      if(key==="current") {
+        stopCsi();
+        csiTargetBssid="current";
+        csiLocalErr="";
+        return "popNested";
+      }
+      const picked=visibleRows[Number(key)];
+      if(picked) {
+        stopCsi();
+        csiTargetBssid=picked.bssid;
+        csiLocalErr="";
+        return "popNested";
+      }
+    }
+    if(action.startsWith("capMode:") && !capSnap?.active && !capPending) {
+      const m=Number(action.slice(8));
+      if(m>=0 && m<=3) { capMode=m; capModePicked=true; }
+    }
+    if(action==="capStart") {
+      const tgt=resolveCapTarget();
+      capPending=true;
+      capPkts=[];
+      capActivePkt=null;
+      board.capMode=capMode;
+      board.capDuration=capDuration;
+      board.capChannel=tgt.channel;
+      board.capTarget=tgt.bssid;
+      board.capCmd=1;
+    }
+    if(action==="capStop") stopCapture();
+    if(action==="capExport" && !capSnap?.active && !capPending) { board.capCmd=4; }
+    if(action==="capClear") { capPending=false; capPkts=[]; capActivePkt=null; board.capCmd=3; }
+    if(action.startsWith("capPkt:")) {
+      const picked=capPkts[Number(action.slice(7))];
+      if(picked) { capActivePkt=picked; go("captureDetail"); return "pushNested"; }
+    }
+    if(action==="cycleCapDur") {
+      const capDurs=[30,60,300,0];
+      const idx=capDurs.indexOf(capDuration);
+      capDuration=capDurs[(idx+1)%capDurs.length];
+    }
+    if(action.startsWith("pickCapTarget:")) {
+      const key=action.slice(14);
+      if(key==="all") { stopCapture(); capTargetBssid=""; return "popNested"; }
+      if(key==="current") { stopCapture(); capTargetBssid="current"; return "popNested"; }
+      const picked=visibleRows[Number(key)];
+      if(picked) { stopCapture(); capTargetBssid=picked.bssid; return "popNested"; }
+    }
+    if(action==="bleStart") startBleScan();
+    if(action==="bleStop") stopBle();
+    if(action==="bleStartTrack") startBleTrack(currentBleDev());
+    if(action.startsWith("bleFilter:")) { bleFilter=action.slice(10); bleCap=Infinity; top=0; resetTop=true; }
+    if(action==="cycleBleDur") {
+      const idx=durations.indexOf(board.bleDuration||15);
+      board.bleDuration=durations[(idx+1)%durations.length];
+    }
+    if(action==="toggleBleActive") board.bleActive=(board.bleActive??1)?0:1;
+    if(action==="toggleBleSort") bleSort=bleSort==="strongest"?"weakest":"strongest";
+    if(action==="clearBle") { bleDevs=[]; bleActiveAddr=""; bleFilter=""; bleSearch=""; board.bleCmd=3; }
+    if(action.startsWith("bleDev:")) {
+      const picked=visibleRows[Number(action.slice(7))];
+      if(picked) { bleActiveAddr=picked.addr; go("bleDetail"); return "pushNested"; }
+    }
+    if(action==="selectBle") {
+      const dev=currentBleDev();
+      if(dev) {
+        dev.selected=!dev.selected;
+        board.bleTarget=dev.addr;
+        board.bleCmd=5;
+      }
+    }
     if(action==="clearGrid") grid=[];
   }
   return {
     enter(id) {
+      update();
       paths=[];
       editor=null;
       route="";
       band=search="";
+      dualBand="";
+      activeAp=null;
+      pendingMode=0;
+      resetTop=false;
+      wifiCap=(id==="wifi" && scannedAps.length>6)?6:Infinity;
+      dualCap=(id==="dual" && scannedAps.length>4)?4:Infinity;
+      bleCap=(id==="ble" && bleDevs.length>6)?6:Infinity;
+      if(id==="map") { mapZoomDelta=0; mapCenter=null; mapMarker=mapMode==="example"?5:-1; }
       go(id);
     },
-    leave() { route=""; paths=[]; editor=null; },
+    leave() { stopSubTool(); pendingMode=0; resetTop=false; route=""; paths=[]; editor=null; wifiCap=Infinity; dualCap=Infinity; bleCap=Infinity; mapCenter=null; },
     tap(x,y) {
       update();
       const hit=canvas.pick(x,y,top);
-      if(hit) return dispatch(hit.action);
+      if(hit) return dispatch(hit.action,x,y);
+    },
+    pan(dx,dy) {
+      if(route!=="plot" || !mapProj || (!dx && !dy)) return;
+      if(!mapCenter) mapCenter={x:mapProj.cx,y:mapProj.cy};
+      mapCenter.x-=dx/(mapProj.scale*mapProj.xScale);
+      mapCenter.y+=dy/(mapProj.scale*mapProj.factor);
+      dirty=true;
     },
     back,
-    tick(visible,held) {
+    tick(visible,held,idle=true) {
       update();
-      if(!visible || !dirty || (held && !["gps","signal","map","lan","myWifi","detail","dual"].includes(route))) return;
-      canvas.layout(view(),{t,editor,series:chart,grid,cell});
+      if(visible && idle && !held && !dirty && !editor) {
+        if(route==="wifi" && !isScanning(1) && scannedAps.length>wifiCap) {
+          wifiCap=Infinity;
+          dirty=true;
+        } else if(route==="dual" && !isScanning(10) && Math.min(dualGroups().length,20)>dualCap) {
+          dualCap=Infinity;
+          dirty=true;
+        } else if(route==="ble" && !isBleScanning(1) && bleDevs.length>bleCap) {
+          bleCap=Infinity;
+          dirty=true;
+        }
+      }
+      if(!visible || !dirty || held) return;
+      if(route==="ble" && !editor) {
+        const scanning=isBleScanning(1);
+        const dur=(scanning && bleSnap?.active && bleSnap.duration)?bleSnap.duration:(board.bleDuration||15);
+        const el=(scanning && bleSnap?.active && bleSnap.mode===1)?(bleSnap.elapsed||0):0;
+        const left=Math.max(0,dur-el);
+        const all=scanning || !bleDevs.length ? [] : filterBleDevs();
+        const rows=all.length>bleCap?all.slice(0,bleCap):all;
+        canvas.layoutBle({
+          scanning, dur, left,
+          activeMode:(board.bleActive??1)!==0,
+          progress:bleProgress()??0,
+          count:bleSnap?.count??0,
+          alertCount:bleSnap?.alertCount??0,
+          err:bleSnap?.error||"",
+          hasDevs:bleDevs.length>0,
+          rows, filter:bleFilter, search:bleSearch, t,
+          primaryAction:bleSearch?"clearSearch":bleFilter && !all.length?"bleFilter:":"bleStart",
+          primaryLabel:bleSearch?t("clearSearch"):bleFilter && !all.length?t("showAll"):t("bleScan")
+        });
+        dirty=false;
+        return canvas.buffer;
+      }
+      if(route==="wifi" && !editor && !isScanning(1) && scannedAps.length) {
+        const all=filterAps();
+        const rows=all.length>wifiCap?all.slice(0,wifiCap):all;
+        canvas.layoutWifi({rows,band,search,t,
+          primaryAction:search?"clearSearch":markedOnly && !all.length?"toggleMarked":"startScan",
+          primaryLabel:search?t("clearSearch"):markedOnly && !all.length?t("showAll"):t("rescan")});
+        dirty=false;
+        return canvas.buffer;
+      }
+      if(route==="dual" && !editor) {
+        const all=dualGroups();
+        const dur=scanSnap?.duration||board.scanDuration||15;
+        const left=Math.max(0,dur-(scanSnap?.elapsed||0));
+        canvas.layoutDual({
+          title:t("dual"),
+          scanning:isScanning(10),
+          ch:scanSnap?.channel||1,
+          left,
+          secUnit:t("secUnit"),
+          progress:scanProgress(),
+          count24:scannedAps.filter(a=>a.band==="2.4G").length,
+          count5:scannedAps.filter(a=>a.band==="5G").length,
+          dualBand,
+          hasBase:!!dualBase,
+          hasAps:scannedAps.length>0,
+          groups:all.slice(0,Math.min(dualCap,20)).map(formatDualGroup),
+          t,
+          duration:board.scanDuration||15
+        });
+        dirty=false;
+        return canvas.buffer;
+      }
+      if((route==="map" || route==="plot") && !editor) {
+        const full=route==="plot";
+        const proj=projectMapData(224,full?136:94,full);
+        const tgt=mapTarget();
+        const liveRssi=mapLiveRssi();
+        const pts=mapSurveyPoints();
+        const targetLabel=tgt?(tgt.ssid||t("hiddenSsid"))+" · "+pts.length+t("pointsUnit"):t("noTarget");
+        const rightLabel=liveRssi!=null?liveRssi+" dBm":t(mapPos==="geo"?"outdoor":"indoor");
+        const title=full?(mapMode==="example"?t("example"):(tgt?.ssid||t("map"))):t("map");
+        canvas.layoutMap({
+          title,full,mapMode,
+          ...proj,
+          targetLabel,rightLabel,
+          hasTarget:Boolean(tgt),
+          listening:mapListen,
+          liveRssi,
+          t
+        });
+        dirty=false;
+        return canvas.buffer;
+      }
+      if(route==="motion" && !editor) {
+        canvas.layoutMotion(csiUiData());
+        dirty=false;
+        return canvas.buffer;
+      }
+      if(route==="capture" && !editor) {
+        canvas.layoutCapture(capUiData());
+        dirty=false;
+        return canvas.buffer;
+      }
+      if(route==="captureBrowse" && !editor) {
+        canvas.layoutCaptureList({title:t("capBrowseTitle")+" ("+capPkts.length+")",rows:capPkts,t});
+        dirty=false;
+        return canvas.buffer;
+      }
+      const isPkt=route==="apPackets" || route==="markedMonitor";
+      const series=isPkt?pktChart:route==="bleTrack"?bleTrackChart:chart;
+      const seriesMax=isPkt?Math.max(10,scanSnap?.peakPps??0,scanSnap?.pps??0):0;
+      const progress=route==="ble"?bleProgress():scanProgress();
+      canvas.layout(view(),{t,editor,series,seriesMax,progress,grid,cell});
       dirty=false;
       return canvas.buffer;
     },
@@ -232,6 +1297,7 @@ export function preview(board,changeLanguage) {
     get bottom(){return canvas.bottom;},
     get offset(){return top;},
     set offset(value){top=value;},
+    consumeReset(){const r=resetTop; resetTop=false; return r;},
     get actions(){return canvas.hits;}
   };
 }

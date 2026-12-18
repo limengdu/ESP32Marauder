@@ -40,7 +40,7 @@ function tree(html) {
 
 export function menuCanvas() {
   const words=new Uint16Array(24576);
-  let cursor=3, bottom=233, limit=0, options, gap=8, view="", hits=[];
+  let cursor=3, bottom=233, limit=0, options, gap=8, view="", hits=[], curBg=black;
   function box(x,y,w,h,color,r=0) {
     if (w<=0 || h<=0 || cursor+7>words.length) return;
     words[cursor++]=1; words[cursor++]=Math.round(x); words[cursor++]=Math.round(y);
@@ -52,36 +52,55 @@ export function menuCanvas() {
     words[cursor++]=2; words[cursor++]=Math.round(x); words[cursor++]=Math.round(y);
     words[cursor++]=id; words[cursor++]=color;
   }
-  function text(str,x,cy,w,color=white,f=1,align=0) {
+  function emitMarquee(str,x,cy,w,color=white,f=1,bg=curBg) {
+    const txt=str.slice(0,80);
+    const h=size[f]+4;
+    let topY=Math.round(cy-h/2);
+    if (cy>=296 && topY<296) topY=296;
+    else if (cy<296 && topY+h>296) topY=296-h;
+    if (topY<0) topY=0;
+    const rx=Math.max(0,Math.round(x));
+    const rw=Math.min(240-rx,Math.round(w));
+    if (rw<=0 || cursor+8+2*txt.length>words.length) return;
+    words[cursor++]=3; words[cursor++]=rx; words[cursor++]=topY;
+    words[cursor++]=rw; words[cursor++]=txt.length; words[cursor++]=bg;
+    words[cursor++]=color; words[cursor++]=h;
+    for(let i=0;i<txt.length;i++) {
+      const id=glyphIndex(txt[i]), face=id<glyphs.widths[f].length?f:1;
+      words[cursor++]=faceStart[face]+id;
+      words[cursor++]=advance(id,face);
+    }
+  }
+  function marquee(str,x,cy,w,color=white,f=1,bg=curBg) {
+    if (!str || w<=0) return;
+    if (width(str,f)<=w) { text(str,x,cy,w,color,f,0); return; }
+    emitMarquee(str,x,cy,w,color,f,bg);
+  }
+  function text(str,x,cy,w,color=white,f=1,align=0,bg=-1) {
     if (!str || w<=0) return;
     let len=width(str,f);
     if (len>w) {
+      if (bg>=0) { emitMarquee(str,x,cy,w,color,f,bg); return; }
       let k=0,sum=width("…",f);
       while(k<str.length && sum+advance(glyphIndex(str[k]),f)<=w) sum+=advance(glyphIndex(str[k++]),f);
       str=str.slice(0,k)+"…";
       len=sum;
     }
     x+=Math.round((w-len)*align);
-    for (const c of str) {
+    for (let k=0;k<str.length;k++) {
+      const c=str[k];
       const i=glyphIndex(c), face=i<glyphs.widths[f].length?f:1;
       if(c!==" ") stamp(x-1,cy-(size[face]+4)/2,faceStart[face]+i,color);
       x+=advance(i,face);
     }
   }
-  function networkName(str,x,cy,w,bg) {
-    if(width(str)<=w) { text(str,x,cy,w); return; }
-    if(str.length>32 || cursor+6+2*str.length>words.length) return;
-    words[cursor++]=3; words[cursor++]=x; words[cursor++]=cy-9;
-    words[cursor++]=w; words[cursor++]=str.length; words[cursor++]=bg;
-    for(let i=0;i<str.length;i++) {
-      const id=glyphIndex(str[i]);
-      words[cursor++]=faceStart[1]+id;
-      words[cursor++]=advance(id,1);
-    }
+  function networkName(str,x,cy,w,bg=curBg) {
+    marquee(str,x,cy,w,white,1,bg);
   }
   function wrap(str,w,f=1) {
     const lines=[];
-    while (width(str,f)>w) {
+    if (!str || w<=0) return str?[str]:lines;
+    while (str && width(str,f)>w) {
       let i=0,k=0,len=0;
       while(i<str.length && (len+=advance(glyphIndex(str[i]),f))<=w) {
         if (str[i]===" ") k=i;
@@ -116,7 +135,11 @@ export function menuCanvas() {
     else {
       const f=width(n.text)>w-12?0:1;
       const lines=wrap(n.text,w-8,f);
-      lines.slice(0,2).forEach((str,i)=>text(str,x,y+h/2+(lines.length>1?i*16-8:0),w,color,f,.5));
+      if (lines.length>2 || (lines.length===1 && width(n.text,f)>w-8)) {
+        marquee(n.text,x+4,y+h/2,w-8,color,f,paper);
+      } else {
+        lines.forEach((str,i)=>text(str,x,y+h/2+(lines.length>1?i*16-8:0),w,color,f,.5,paper));
+      }
     }
     hit(n,x,y,w,h);
   }
@@ -134,7 +157,9 @@ export function menuCanvas() {
     const meta=label?.items[0]?.text, right=n.items.find(c=>c.tag==="b")?.text;
     const left=n.items[0], arrow=n.items.at(-1)?.cls==="next";
     const prefix=left!==label, extra=prefix?28:0, tail=arrow?22:0;
-    const avail=w-8-extra-tail-(right?width(right)+8:0);
+    const rightMax=Math.max(40,Math.floor((w-8-extra-tail)*0.48));
+    const rightW=right?Math.min(width(right),rightMax):0;
+    const avail=Math.max(40,w-8-extra-tail-(right?rightW+8:0));
     const compact=view==="wifi-results";
     const lines=compact?[label.text]:wrap(label?.text||"",avail);
     const h=compact?46:Math.max(45,lines.length*18+(meta?19:0)+15);
@@ -144,10 +169,10 @@ export function menuCanvas() {
       const tone=colors[left.cls.split(" ")[1]];
       [4,7,11,15].forEach((height,i)=>box(x+4+5*i,cy+7-height,3,height,left.items[i]?.cls?tone:line));
     }
-    if(compact) networkName(label.text,x+4+extra,cy-9,avail,black);
-    else lines.forEach((str,i)=>text(str,x+4+extra,cy-(meta?(compact?9:10):0)+(i-(lines.length-1)/2)*18,avail));
-    if(meta) text(meta,x+4+extra,cy+lines.length*9,avail,gray,0);
-    if(right) text(right,x+w-tail-4-width(right),cy,width(right));
+    if(compact) networkName(label.text,x+4+extra,cy-9,avail,curBg);
+    else lines.forEach((str,i)=>text(str,x+4+extra,cy-(meta?(compact?9:10):0)+(i-(lines.length-1)/2)*18,avail,white,1,0,curBg));
+    if(meta) text(meta,x+4+extra,cy+lines.length*9,avail,gray,0,0,curBg);
+    if(right) text(right,x+w-tail-4-rightW,cy,rightW,white,1,1);
     if(arrow) icon("next",x+w-11,cy,gray);
     if(!last) box(x,y+h-1,w,1,line);
     hit(n,x,y,w,h);
@@ -155,29 +180,34 @@ export function menuCanvas() {
   }
   function series(x,y,w,h) {
     const data=options.series||[], count=Math.max(24,data.length-1);
+    const maxVal=options.seriesMax||0;
+    const stroke=maxVal?blue:green, fill=maxVal?0x024b:0x0165, halo=maxVal?0x0391:0x038b;
+    const yAt=v=>maxVal
+      ? Math.min(h-2,Math.max(1,Math.round(h*(0.94-0.86*Math.min(1,Math.max(0,v)/maxVal)))))
+      : Math.min(h-2,Math.max(0,Math.round(h*(.95-.009*(v+100)))));
     for(const k of [.05,.5,.95]) box(x,y+h*k,w,1,line);
     const barW=Math.max(2,Math.ceil((w-4)/count));
     for(let i=0;i<data.length;i++) {
       const p=data[i];
       if(p.value===null) continue;
       const a=2+Math.round(i*(w-4)/count);
-      const b=Math.min(h-2,Math.max(0,Math.round(h*(.95-.009*(p.value+100)))));
-      if(h-2-b-2>0) box(x+a,y+b+2,Math.min(barW,w-a),h-4-b,0x0165);
+      const b=yAt(p.value);
+      if(h-2-b-2>0) box(x+a,y+b+2,Math.min(barW,w-a),h-4-b,fill);
     }
     let previous=null;
     for(let i=0;i<data.length;i++) {
       const p=data[i], a=2+Math.round(i*(w-4)/count);
       if(p.value===null){previous=null;continue;}
-      const b=Math.min(h-2,Math.max(0,Math.round(h*(.95-.009*(p.value+100)))));
-      box(x+a,y+b,2,2,green);
+      const b=yAt(p.value);
+      box(x+a,y+b,2,2,stroke);
       if(previous) {
         const distance=Math.max(a-previous.a,Math.abs(b-previous.b));
-        for(let j=0;j<distance;j++) box(x+previous.a+(a-previous.a)*j/distance,y+previous.b+(b-previous.b)*j/distance,2,2,green);
+        for(let j=0;j<distance;j++) box(x+previous.a+(a-previous.a)*j/distance,y+previous.b+(b-previous.b)*j/distance,2,2,stroke);
       }
       previous={a,b};
     }
     if(previous) {
-      box(x+previous.a-2,y+previous.b-2,6,6,0x038b,3);
+      box(x+previous.a-2,y+previous.b-2,6,6,halo,3);
       box(x+previous.a,y+previous.b,2,2,white,1);
     }
   }
@@ -199,13 +229,13 @@ export function menuCanvas() {
     const kind=cls.split(" ")[0];
     if (kind==="scan-status") {
       icon("wifi",x+w/2,y+42);
-      text(a.text,x,y+72,w,white,1,.5);
+      text(a.text,x,y+72,w,white,1,.5,curBg);
       const lines=wrap(b.text,w-20,0);
-      lines.forEach((line,i)=>text(line,x+10,y+100+i*18,w-20,gray,0,.5));
+      lines.forEach((line,i)=>text(line,x+10,y+100+i*18,w-20,gray,0,.5,curBg));
       return 116+lines.length*18;
     }
     if (kind==="network-name") {
-      networkName(n.text,x,y+14,w,panel);
+      networkName(n.text,x,y+14,w,curBg);
       return 28;
     }
     if (kind==="row") return row(n,x,y,w,last);
@@ -213,7 +243,7 @@ export function menuCanvas() {
     if (kind==="map") return map(n,x,y,w);
     if (kind==="caption") {
       const h=y===304?20:29;
-      text(n.text,x+4,y+h-11,w-8,blue,0);
+      text(n.text,x+4,y+h-11,w-8,blue,0,0,curBg);
       return h;
     }
     if (kind==="tabs") {
@@ -222,15 +252,15 @@ export function menuCanvas() {
       items.forEach((tab,i)=>{
         const l=x+3+span*i;
         if(tab.selected) box(l,y+3,span-3,32,hover,6);
-        text(tab.text,l,y+19,span-3,tab.selected?white:gray,0,.5);
+        text(tab.text,l,y+19,span-3,tab.selected?white:gray,0,.5,tab.selected?hover:panel);
         hit(tab,l,y,span,38);
       });
       return 38;
     }
     if (kind==="field") {
-      text(n.text,x,y+8,w,gray,0);
+      text(n.text,x,y+8,w,gray,0,0,curBg);
       box(x,y+20,w,39,panel,8);
-      text(a.items[0].text,x+9,y+40,w-40);
+      text(a.items[0].text,x+9,y+40,w-40,white,1,0,panel);
       icon(a.items[1].cls,x+w-17,y+40,gray);
       hit(a,x,y+20,w,39);
       return 59;
@@ -239,11 +269,11 @@ export function menuCanvas() {
       const h=b?66:32;
       box(x,y,w,h,panel,10);
       if(b) {
-        text(a.text,x+9,y+17,w-18,gray,0);
-        text(b.text,x+9,y+43,w-18,colors[b.cls],width(b.text,3)>w-15?1:3);
+        text(a.text,x+9,y+17,w-18,gray,0,0,panel);
+        text(b.text,x+9,y+43,w-18,colors[b.cls],width(b.text,3)>w-15?1:3,0,panel);
       } else {
-        text(a.text,x+2,y+16,w/2+9,colors[a.cls],1,1);
-        text(n.text,x+w/2+16,y+16,w/2-17);
+        text(a.text,x+2,y+16,w/2+9,colors[a.cls],1,1,panel);
+        text(n.text,x+w/2+16,y+16,w/2-17,white,1,0,panel);
       }
       hit(n,x,y,w,h);
       return h;
@@ -254,13 +284,13 @@ export function menuCanvas() {
     }
     if(kind==="readout" || kind==="spread") {
       if(a.tag==="div" && a.items.length) {
-        text(a.items[0].text,x,y+8,w-70,gray,0);
-        text(a.items[1].text+" "+a.text.trim(),x,y+29,w-65,white,2);
-        b.items.forEach((v,i)=>text(v.text,x+w-65,y+9+18*i,65,gray,0,1));
+        text(a.items[0].text,x,y+8,w-70,gray,0,0,curBg);
+        text(a.items[1].text+" "+a.text.trim(),x,y+29,w-65,white,2,0,curBg);
+        b.items.forEach((v,i)=>text(v.text,x+w-65,y+9+18*i,65,gray,0,1,curBg));
         return 44;
       }
       if(b?.tag==="button") {
-        text(a.text,x,y+14,w-40,gray,0);
+        text(a.text,x,y+14,w-40,gray,0,0,curBg);
         icon(b.items[0].cls,x+w-19,y+14);
         hit(b,x+w-41,y,41,30);
         return 29;
@@ -270,27 +300,29 @@ export function menuCanvas() {
       const rightColor=cls.includes("battery")?colors.aqua:colors[b?.cls]||white;
       const f=reading||a.tag==="small"?0:1;
       const left=Math.min(width(a.text,f),w*.65);
-      text(a.text,x,y+h/2,left,leftColor,f);
+      text(a.text,x,y+h/2,left,leftColor,f,0,curBg);
       if(b) {
         const avail=w-left-5;
-        text(b.text,x+left+5,y+h/2,avail,rightColor,b.tag==="small"||width(b.text)>avail||view==="dual-view"?0:1,1);
+        text(b.text,x+left+5,y+h/2,avail,rightColor,b.tag==="small"||width(b.text)>avail||view==="dual-view"?0:1,1,curBg);
       }
       if(reading && !last) box(x,y+h-1,w,1,line);
       return h;
     }
     if(kind==="panel") {
-      const start=cursor;
+      const start=cursor, prevBg=curBg;
+      curBg=panel;
       box(x,y,w,1,panel,10);
       const pad=view==="dual-view"?6:view==="chart-box"?7:9;
       let pos=y+pad;
-      if(n.text.trim()) {text(n.text.trim(),x+9,pos+10,w-18); pos+=20;}
+      if(n.text.trim()) {text(n.text.trim(),x+9,pos+10,w-18,white,1,0,panel); pos+=20;}
       for(const child of items) pos+=widget(child,x+9,pos,w-18,child===items.at(-1));
       words[start+4]=pos+pad-y;
+      curBg=prevBg;
       return pos+pad-y;
     }
     if(kind==="check") {
       icon(a.cls,x+9,cy,blue);
-      text(n.text,x+25,cy,w-25,white,width(n.text)>w-25?0:1);
+      text(n.text,x+25,cy,w-25,white,width(n.text)>w-25?0:1,0,curBg);
       hit(n,x,y,w,40);
       return 40;
     }
@@ -300,8 +332,9 @@ export function menuCanvas() {
       return 58;
     }
     if(kind==="track") {
+      const ratio=options.progress!=null?options.progress:(options.series?.length||0)/30;
       box(x,y,w,5,hover,2);
-      box(x,y,w*Math.min(1,(options.series?.length||0)/30),5,green,2);
+      box(x,y,w*Math.max(0,Math.min(1,ratio)),5,options.progress!=null?blue:green,2);
       return 5;
     }
     if(kind==="meter") {
@@ -325,9 +358,13 @@ export function menuCanvas() {
     if(!n.text.trim()) return 0;
     const pad=kind==="empty"?20:kind==="note" && view!=="chart-box"?5:0;
     const log=view==="log", f=log?(options.font<=12?0:options.font<15?1:options.font<19?2:3):tag==="b"?1:0;
-    const height=size[f]+6, lines=wrap(n.text,w-4,f);
     const color=log?colors[kind]||white:colors[kind]||(tag==="b"?white:gray);
-    lines.forEach((str,i)=>text(str,x+2,y+pad+height*(i+.5),w-4,color,f,kind==="empty"?.5:0));
+    if (kind==="note" && cls.includes("marquee")) {
+      text(n.text,x+2,y+pad+8,w-4,color,f,0,curBg);
+      return size[f]+4+2*pad;
+    }
+    const height=size[f]+6, lines=wrap(n.text,w-4,f);
+    lines.forEach((str,i)=>text(str,x+2,y+pad+height*(i+.5),w-4,color,f,kind==="empty"?.5:0,curBg));
     return height*lines.length+2*pad;
   }
 
@@ -355,7 +392,7 @@ export function menuCanvas() {
     bands.items.forEach((tab,i)=>{
       const x=27+i*49;
       if(tab.selected) box(x,13,46,30,blue,9);
-      text(tab.text,x,28,46,tab.selected?ink:gray,0,.5);
+      text(tab.text,x,28,46,tab.selected?ink:gray,0,.5,tab.selected?blue:panel);
       hit(tab,x-2,4,49,44);
     });
     const active=search.cls.includes("filtered");
@@ -368,9 +405,11 @@ export function menuCanvas() {
     const [left,title,right]=header.items;
     icon(left.items[0].cls,36,28);
     icon(editor?"check":right.items[0].cls,204,28,right.cls==="green"?green:white);
-    const f=width(title.text,2)>134?0:2;
-    const lines=wrap(title.text,134,f);
-    lines.slice(0,2).forEach((str,i)=>text(str,53,28+(lines.length>1?i*15-8:0),134,white,f,.5));
+    if (width(title.text,2)>134) {
+      marquee(title.text,53,28,134,white,2,black);
+    } else {
+      text(title.text,53,28,134,white,2,.5,black);
+    }
     hit(left,0,0,58,48);
     hit(editor?{action:"accept"}:right,182,0,58,48);
     box(0,47,240,1,line);
@@ -379,6 +418,7 @@ export function menuCanvas() {
     options=opts;
     cursor=3;
     hits=[];
+    curBg=black;
     const [header,body,footer]=tree(html);
     view=body.cls.split(" ")[1]||"";
     if(header.cls==="wifi-toolbar") wifiToolbar(header);
@@ -409,10 +449,765 @@ export function menuCanvas() {
     words[1]=bottom;
     words[2]=height;
   }
+  function layoutWifi({ rows, band, search, t, primaryAction, primaryLabel }) {
+    cursor = 3;
+    hits = [];
+    curBg = black;
+    view = "wifi-results";
+    bottom = 233;
+    box(24, 10, 150, 36, panel, 12);
+    ["", "2.4G", "5G"].forEach((v, i) => {
+      const tx = 27 + i * 49;
+      const sel = band === v;
+      if (sel) box(tx, 13, 46, 30, blue, 9);
+      text(v || t("all"), tx, 28, 46, sel ? ink : gray, 0, 0.5, sel ? blue : panel);
+      hits.push({ action: "band:" + v, x: tx - 2, y: 4, w: 49, h: 44 });
+    });
+    const activeSearch = !!search;
+    box(180, 10, 36, 36, activeSearch ? blue : panel, 12);
+    icon("search", 198, 28, activeSearch ? ink : white);
+    hits.push({ action: "search", x: 177, y: 4, w: 44, h: 44 });
+
+    let height = 0;
+    const x = 8, w = 224;
+    if (!rows.length) {
+      text(t("empty"), x + 2, 325, w - 4, gray, 0, 0.5, black);
+      height = 60;
+    } else {
+      let drawn = 0;
+      for (let i = 0; i < rows.length; i++) {
+        const ry = 297 + i * 46;
+        if (ry + 46 > 3380) break;
+        const item = rows[i];
+        const cy = ry + 23;
+        const tone = item.rssi > -60 ? green : item.rssi > -72 ? blue : orange;
+        for (let b = 0; b < 4; b++) {
+          const bh = [4, 7, 11, 15][b];
+          box(12 + 5 * b, cy + 7 - bh, 3, bh, item.rssi >= -90 + b * 11 ? tone : line);
+        }
+        const rssiStr = String(item.rssi);
+        const rw = width(rssiStr);
+        text(rssiStr, x + w - 26 - rw, cy, rw, white, 1, 0);
+        icon("next", x + w - 11, cy, gray);
+        const avail = w - 8 - 28 - 22 - (rw + 8);
+        networkName(item.ssid || t("hiddenSsid"), x + 32, cy - 9, avail, black);
+        const meta = item.band + " · CH " + item.channel + " · " + item.auth +
+          (item.stations ? " · " + item.stations + " STA" : "") + (item.selected ? " ✓" : "");
+        text(meta, x + 32, cy + 9, avail, item.selected ? colors.aqua : gray, 0, 0, black);
+        if (i < rows.length - 1) box(x, ry + 45, w, 1, line);
+        hits.push({ action: "ap:" + i, x, y: ry, w, h: 46 });
+        drawn++;
+      }
+      height = drawn * 46 + 1;
+    }
+    box(0, 233, 240, 1, line);
+    box(20, 240, 154, 40, blue, 10 | 64);
+    const f = width(primaryLabel) > 142 ? 0 : 1;
+    if (width(primaryLabel, f) > 146) marquee(primaryLabel, 24, 260, 146, ink, f, blue);
+    else text(primaryLabel, 20, 260, 154, ink, f, 0.5, blue);
+    hits.push({ action: primaryAction, x: 20, y: 240, w: 154, h: 40 });
+    box(180, 240, 40, 40, hover, 10 | 128);
+    icon("gear", 200, 260, white);
+    hits.push({ action: "go:wifiOptions", x: 180, y: 240, w: 40, h: 40 });
+
+    height = Math.min(3200, Math.max(bottom - 48, Math.ceil(height)));
+    limit = Math.max(0, height - bottom + 48);
+    words[0] = cursor;
+    words[1] = bottom;
+    words[2] = height;
+  }
+  function layoutDual({ title, scanning, ch, left, secUnit, progress, count24, count5, dualBand, hasBase, hasAps, groups, t, duration }) {
+    cursor = 3;
+    hits = [];
+    curBg = black;
+    view = "dual-view";
+    bottom = 233;
+    icon("back", 36, 28);
+    icon("home", 204, 28, white);
+    if (width(title, 2) > 134) marquee(title, 53, 28, 134, white, 2, black);
+    else text(title, 53, 28, 134, white, 2, 0.5, black);
+    hits.push({ action: "back", x: 0, y: 0, w: 58, h: 48 });
+    hits.push({ action: "home", x: 182, y: 0, w: 58, h: 48 });
+    box(0, 47, 240, 1, line);
+
+    const x = 8, w = 224, gap = 6;
+    let pos = 304;
+    if (scanning) {
+      const sh = 49, rX = x + 9, rW = w - 18;
+      box(x, pos, w, sh, panel, 10);
+      const swText = t("sweeping");
+      const swW = Math.min(width(swText, 0), rW * 0.65);
+      text(swText, rX, pos + 22, swW, gray, 0, 0, panel);
+      text("CH " + ch + " · " + left + secUnit, rX + swW + 5, pos + 22, rW - swW - 5, colors.aqua, 0, 1, panel);
+      box(rX, pos + 37, rW, 1, line);
+      box(rX, pos + 38, rW, 5, hover, 2);
+      box(rX, pos + 38, rW * Math.max(0, Math.min(1, progress ?? 0)), 5, blue, 2);
+      pos += sh + gap;
+    }
+
+    const span = (w + gap) / 2, mw = span - gap;
+    ["2.4G", "5G"].forEach((b, i) => {
+      const mx = x + i * span, on = dualBand === b, cnt = i ? count5 : count24;
+      box(mx, pos, mw, 32, panel, 10);
+      text((on ? "✓ " : "") + b, mx + 2, pos + 16, mw / 2 + 9, on ? colors.aqua : (i ? green : blue), 1, 1, panel);
+      text(String(cnt), mx + mw / 2 + 16, pos + 16, mw / 2 - 17, white, 1, 0, panel);
+      hits.push({ action: "dualBand:" + b, x: mx, y: pos, w: mw, h: 32 });
+    });
+    pos += 32;
+
+    if (!scanning) {
+      if (hasBase) {
+        pos += gap;
+        const lines = wrap(t("deltaNote"), w - 4, 0);
+        lines.forEach((str, i) => text(str, x + 2, pos + 5 + 18 * (i + 0.5), w - 4, gray, 0, 0, black));
+        pos += 18 * lines.length + 10;
+      }
+
+      pos += gap;
+      if (!groups.length) {
+        const lines = wrap(t("dualEmpty"), w - 4, 0);
+        lines.forEach((str, i) => text(str, x + 2, pos + 20 + 18 * (i + 0.5), w - 4, gray, 0, 0.5, black));
+        pos += 18 * lines.length + 40;
+      } else {
+        const innerX = x + 9, innerW = w - 18;
+        for (let gi = 0; gi < groups.length; gi++) {
+          const g = groups[gi];
+          const ph = 31 + g.bands.length * 17;
+          if (pos + ph > 3380) break;
+          box(x, pos, w, ph, panel, 10);
+          const lw = Math.min(width(g.label, 1), innerW * 0.65);
+          text(g.label, innerX, pos + 15.5, lw, white, 1, 0, panel);
+          if (g.winner) text(g.winner, innerX + lw + 5, pos + 15.5, innerW - lw - 5, green, 0, 1, panel);
+          for (let bi = 0; bi < g.bands.length; bi++) {
+            const d = g.bands[bi], ry = pos + 25 + bi * 17;
+            const blw = Math.min(width(d.band, 0), innerW * 0.65);
+            text(d.band, innerX, ry + 8.5, blw, gray, 0, 0, panel);
+            text(d.val, innerX + blw + 5, ry + 8.5, innerW - blw - 5, d.tone === "green" ? green : blue, 0, 1, panel);
+          }
+          pos += ph + (gi < groups.length - 1 ? gap : 0);
+        }
+      }
+
+      if ((hasAps || hasBase) && pos + gap + 40 <= 3380) {
+        pos += gap;
+        const sPaper = hasAps ? hover : 0x18e4, sCol = hasAps ? white : gray;
+        const sLabel = t("saveBase"), sf = width(sLabel) > w - 12 ? 0 : 1;
+        box(x, pos, w, 40, sPaper, 10);
+        text(sLabel, x, pos + 20, w, sCol, sf, 0.5, sPaper);
+        if (hasAps) hits.push({ action: "saveBase", x, y: pos, w, h: 40 });
+        pos += 40;
+        if (hasBase && pos + gap + 40 <= 3380) {
+          pos += gap;
+          const cLabel = t("clearBase"), cf = width(cLabel) > w - 12 ? 0 : 1;
+          box(x, pos, w, 40, hover, 10);
+          text(cLabel, x, pos + 20, w, white, cf, 0.5, hover);
+          hits.push({ action: "clearBase", x, y: pos, w, h: 40 });
+          pos += 40;
+        }
+      }
+    }
+
+    box(0, 233, 240, 1, line);
+    const pPaper = scanning ? 0x4106 : blue, pCol = scanning ? pink : ink;
+    const pLabel = scanning ? t("stopSweep") : t("sweep");
+    const pf = width(pLabel) > 142 ? 0 : 1;
+    box(20, 240, 154, 40, pPaper, 10 | 64);
+    if (width(pLabel, pf) > 146) marquee(pLabel, 24, 260, 146, pCol, pf, pPaper);
+    else text(pLabel, 20, 260, 154, pCol, pf, 0.5, pPaper);
+    hits.push({ action: scanning ? "stopScan" : "startDual", x: 20, y: 240, w: 154, h: 40 });
+
+    const dPaper = scanning ? 0x18e4 : hover, dCol = scanning ? gray : white;
+    const dLabel = duration + "s";
+    box(180, 240, 40, 40, dPaper, 10 | 128);
+    text(dLabel, 180, 260, 40, dCol, width(dLabel) > 28 ? 0 : 1, 0.5, dPaper);
+    if (!scanning) hits.push({ action: "cycleDuration", x: 180, y: 240, w: 40, h: 40 });
+
+    const height = Math.min(3200, Math.max(bottom - 48, Math.ceil(pos - 296 + 8)));
+    limit = Math.max(0, height - bottom + 48);
+    words[0] = cursor;
+    words[1] = bottom;
+    words[2] = height;
+  }
+  function heatmap({ x, y, w, h, pts, minRssi, maxRssi, selected, showCursor, gridStep, gridOx, gridOy, curX, curY, walls }) {
+    const count = Math.min(48, pts.length);
+    const wc = Math.min(16, walls.length);
+    if (cursor + 15 + 3 * count + 4 * wc > words.length) return;
+    const selField = selected >= 0 && selected < count ? selected : 63;
+    const flags = (showCursor ? 1 : 0) | ((selField & 63) << 2);
+    words[cursor++] = 4;
+    words[cursor++] = Math.round(x);
+    words[cursor++] = Math.round(y);
+    words[cursor++] = Math.round(w);
+    words[cursor++] = Math.round(h);
+    words[cursor++] = count;
+    words[cursor++] = Math.round(minRssi);
+    words[cursor++] = Math.round(maxRssi);
+    words[cursor++] = flags;
+    words[cursor++] = Math.round(gridStep);
+    words[cursor++] = Math.round(gridOx);
+    words[cursor++] = Math.round(gridOy);
+    words[cursor++] = Math.round(curX);
+    words[cursor++] = Math.round(curY);
+    words[cursor++] = wc;
+    for (let i = 0; i < count; i++) {
+      words[cursor++] = Math.round(pts[i].px);
+      words[cursor++] = Math.round(pts[i].py);
+      words[cursor++] = Math.round(pts[i].rssi);
+    }
+    for (let i = 0; i < wc; i++) {
+      words[cursor++] = Math.round(walls[i][0]);
+      words[cursor++] = Math.round(walls[i][1]);
+      words[cursor++] = Math.round(walls[i][2]);
+      words[cursor++] = Math.round(walls[i][3]);
+    }
+  }
+  function rampBar(x, y, w, h) {
+    if (cursor + 5 > words.length) return;
+    words[cursor++] = 5;
+    words[cursor++] = Math.round(x);
+    words[cursor++] = Math.round(y);
+    words[cursor++] = Math.round(w);
+    words[cursor++] = Math.round(h);
+  }
+  function layoutMap({ title, full, mapMode, pts, minRssi, maxRssi, selected, showCursor, gridStep, gridOx, gridOy,
+    curX, curY, walls, hintCoord, hintInfo, hintTone, targetLabel, rightLabel, hasTarget, listening, liveRssi, canZoomIn, canZoomOut, t }) {
+    cursor = 3;
+    hits = [];
+    curBg = black;
+    view = "map-view";
+    bottom = 233;
+    icon("back", 36, 28);
+    icon("home", 204, 28, white);
+    if (width(title, 2) > 134) emitMarquee(title, 53, 28, 134, white, 2, black);
+    else text(title, 53, 28, 134, white, 2, 0.5, black);
+    hits.push({ action: "back", x: 0, y: 0, w: 58, h: 48 });
+    hits.push({ action: "home", x: 182, y: 0, w: 58, h: 48 });
+    box(0, 47, 240, 1, line);
+
+    function drawHint(hx, hcy, hw) {
+      let rx = hx, rw = hw;
+      if (hintCoord) {
+        const cw = Math.min(width(hintCoord, 0), full ? 108 : 94);
+        text(hintCoord, hx, hcy, cw, white, 0, 0);
+        rx = hx + cw + 6;
+        rw = hw - (cw + 6);
+      }
+      if (rw > 0 && hintInfo) {
+        const col = hintTone === "green" ? green : gray;
+        const align = hintTone === "green" || !hintCoord ? (hintCoord ? 1 : 0.5) : 0;
+        text(hintInfo, rx, hcy, rw, col, 0, align, black);
+      }
+    }
+
+    const low = Math.round(minRssi), high = Math.round(maxRssi);
+    const canRecord = listening && liveRssi != null;
+    if (!full) {
+      box(8, 298, 224, 26, panel, 8);
+      ["example", "survey"].forEach((m, i) => {
+        const tx = 11 + i * 109, sel = mapMode === m;
+        if (sel) box(tx, 301, 109, 20, blue, 6);
+        text(t(m), tx, 311, 109, sel ? ink : gray, 0, 0.5, sel ? blue : panel);
+        hits.push({ action: "mapMode:" + m, x: i ? 120 : 8, y: 296, w: 112, h: 30 });
+      });
+      heatmap({ x: 8, y: 327, w: 224, h: 94, pts, minRssi: low, maxRssi: high, selected, showCursor, gridStep, gridOx, gridOy, curX, curY, walls });
+      hits.push({ action: "mapTap", x: 8, y: 327, w: 224, h: 94 });
+
+      drawHint(10, 435, 186);
+      box(200, 423, 32, 24, hover, 6);
+      icon("fit", 216, 435, white);
+      hits.push({ action: "go:plot", x: 196, y: 421, w: 38, h: 28 });
+
+      if (mapMode === "survey") {
+        box(8, 449, 224, 30, panel, 8);
+        text(targetLabel, 16, 464, 130, hasTarget ? white : orange, 0, 0, panel);
+        text(rightLabel, 148, 464, 62, liveRssi != null ? green : colors.aqua, 0, 1, panel);
+        icon("next", 221, 464, gray);
+        hits.push({ action: "go:mapSetup", x: 8, y: 449, w: 224, h: 30 });
+      } else {
+        text(String(low), 10, 464, 34, gray, 0, 0);
+        rampBar(46, 461, 106, 6);
+        text(high + " dBm", 156, 464, 74, gray, 0, 1);
+      }
+
+      box(0, 233, 240, 1, line);
+      if (mapMode === "example") {
+        const sLbl = t("survey");
+        box(20, 240, 200, 40, blue, 10 | 64 | 128);
+        text(sLbl, 20, 260, 200, ink, width(sLbl) > 188 ? 0 : 1, 0.5, blue);
+        hits.push({ action: "mapMode:survey", x: 20, y: 240, w: 200, h: 40 });
+      } else if (!hasTarget) {
+        const mLbl = t("mapSetup");
+        box(20, 240, 154, 40, blue, 10 | 64);
+        text(mLbl, 20, 260, 154, ink, width(mLbl) > 142 ? 0 : 1, 0.5, blue);
+        hits.push({ action: "go:mapSetup", x: 20, y: 240, w: 154, h: 40 });
+        box(180, 240, 40, 40, hover, 10 | 128);
+        icon("gear", 200, 260, white);
+        hits.push({ action: "go:mapSetup", x: 180, y: 240, w: 40, h: 40 });
+      } else {
+        const lPaper = listening ? 0x4106 : blue, lCol = listening ? pink : ink;
+        const lLbl = t(listening ? "stopListen" : "listen");
+        box(20, 240, 74, 40, lPaper, 10 | 64);
+        text(lLbl, 20, 260, 74, lCol, width(lLbl) > 64 ? 0 : 1, 0.5, lPaper);
+        hits.push({ action: "toggleListen", x: 20, y: 240, w: 74, h: 40 });
+
+        const rPaper = canRecord ? green : 0x18e4, rCol = canRecord ? ink : gray;
+        const rLbl = t("record");
+        box(100, 240, 74, 40, rPaper, 10);
+        text(rLbl, 100, 260, 74, rCol, width(rLbl) > 64 ? 0 : 1, 0.5, rPaper);
+        if (canRecord) hits.push({ action: "record", x: 100, y: 240, w: 74, h: 40 });
+
+        box(180, 240, 40, 40, hover, 10 | 128);
+        icon("gear", 200, 260, white);
+        hits.push({ action: "go:mapSetup", x: 180, y: 240, w: 40, h: 40 });
+      }
+    } else {
+      heatmap({ x: 8, y: 302, w: 224, h: 136, pts, minRssi: low, maxRssi: high, selected, showCursor, gridStep, gridOx, gridOy, curX, curY, walls });
+      hits.push({ action: "mapTap", x: 8, y: 302, w: 224, h: 136 });
+      text(String(low), 10, 452, 36, gray, 0, 0);
+      rampBar(48, 449, 120, 6);
+      text(high + " dBm", 172, 452, 58, gray, 0, 1);
+      drawHint(10, 472, 220);
+
+      box(0, 233, 240, 1, line);
+      if (mapMode === "example") {
+        const sLbl = t("survey");
+        box(20, 240, 108, 40, blue, 10 | 64);
+        text(sLbl, 20, 260, 108, ink, width(sLbl) > 96 ? 0 : 1, 0.5, blue);
+        hits.push({ action: "mapMode:survey", x: 20, y: 240, w: 108, h: 40 });
+      } else {
+        const rPaper = canRecord ? blue : 0x18e4, rCol = canRecord ? ink : gray;
+        const rLbl = t("record");
+        box(20, 240, 108, 40, rPaper, 10 | 64);
+        text(rLbl, 20, 260, 108, rCol, width(rLbl) > 96 ? 0 : 1, 0.5, rPaper);
+        if (canRecord) hits.push({ action: "record", x: 20, y: 240, w: 108, h: 40 });
+      }
+
+      const outPaper = canZoomOut ? hover : 0x18e4, outCol = canZoomOut ? white : gray;
+      box(134, 240, 40, 40, outPaper, 10);
+      icon("minus", 154, 260, outCol);
+      if (canZoomOut) hits.push({ action: "zoomOut", x: 134, y: 240, w: 40, h: 40 });
+
+      const inPaper = canZoomIn ? hover : 0x18e4, inCol = canZoomIn ? white : gray;
+      box(180, 240, 40, 40, inPaper, 10 | 128);
+      icon("plus", 200, 260, inCol);
+      if (canZoomIn) hits.push({ action: "zoomIn", x: 180, y: 240, w: 40, h: 40 });
+    }
+
+    limit = 0;
+    words[0] = cursor;
+    words[1] = bottom;
+    words[2] = 185;
+  }
+  function layoutMotion({ title, mode, active, targetLabel, rightLabel, rightTone, hasTarget, canStart,
+    score, hasScore, stateText, stateTone, calPct, rel, rate, elapsedStr, history, hint, hintTone, t }) {
+    cursor = 3;
+    hits = [];
+    curBg = black;
+    view = "motion-view";
+    bottom = 233;
+    icon("back", 36, 28);
+    icon("home", 204, 28, white);
+    if (width(title, 2) > 134) emitMarquee(title, 53, 28, 134, white, 2, black);
+    else text(title, 53, 28, 134, white, 2, 0.5, black);
+    hits.push({ action: "back", x: 0, y: 0, w: 58, h: 48 });
+    hits.push({ action: "home", x: 182, y: 0, w: 58, h: 48 });
+    box(0, 47, 240, 1, line);
+
+    box(8, 298, 224, 26, panel, 8);
+    ["passive", "selftest"].forEach((m, i) => {
+      const tx = 11 + i * 109, sel = mode === m;
+      const bg = sel ? (active ? hover : blue) : panel;
+      const fg = sel ? (active ? white : ink) : gray;
+      if (sel) box(tx, 301, 109, 20, bg, 6);
+      text(t(m === "passive" ? "csiPassive" : "csiSelfTest"), tx, 311, 109, fg, 0, 0.5, bg);
+      if (!active) hits.push({ action: "csiMode:" + m, x: i ? 120 : 8, y: 296, w: 112, h: 30 });
+    });
+
+    box(8, 328, 224, 26, panel, 8);
+    text(targetLabel, 16, 341, 138, hasTarget ? white : orange, 0, 0, panel);
+    text(rightLabel, 156, 341, active ? 66 : 54, colors[rightTone] ?? colors.aqua, 0, 1, panel);
+    if (!active) {
+      icon("next", 221, 341, gray);
+      hits.push({ action: "go:motionTargets", x: 8, y: 326, w: 224, h: 30 });
+    }
+
+    box(8, 358, 224, 94, panel, 10);
+    const sText = hasScore ? String(score) : "—";
+    const sw = width(sText, 2);
+    text(sText, 16, 369, sw + 4, white, 2, 0, panel);
+    text("/ 100", 18 + sw, 370, 44, gray, 0, 0, panel);
+    text(stateText, 114, 369, 110, colors[stateTone] ?? gray, 0, 1, panel);
+
+    const cx = 16, cy = 381, cw = 208, ch = 50;
+    box(cx, cy + 1, cw, 1, line);
+    box(cx, cy + Math.round(ch * 0.5), cw, 1, line);
+    box(cx, cy + ch - 2, cw, 1, line);
+    const thrY = cy + ch - 2 - Math.round(28 * (ch - 4) / 100);
+    for (let tx = cx; tx < cx + cw; tx += 8) box(tx, thrY, 4, 1, 0x6280);
+
+    const data = history || [];
+    const span = Math.max(data.length - 1, 29);
+    const xAt = i => cx + 2 + Math.round(i * (cw - 6) / span);
+    const yAt = v => cy + ch - 2 - Math.round(Math.min(100, Math.max(0, v)) * (ch - 4) / 100);
+    const barW = Math.max(2, Math.ceil((cw - 4) / span));
+    for (let i = 0; i < data.length; i++) {
+      const v = data[i];
+      if (v == null || v < 0) continue;
+      const ax = xAt(i), py = yAt(v), bh = cy + ch - 3 - py;
+      if (bh > 0) box(ax, py + 1, Math.min(barW, cx + cw - ax), bh, v >= 28 ? 0x4106 : 0x2867);
+    }
+    let prev = null, lastValid = null;
+    for (let i = 0; i < data.length; i++) {
+      const v = data[i];
+      if (v == null || v < 0) { prev = null; continue; }
+      const ax = xAt(i), py = yAt(v), col = v >= 28 ? pink : purple;
+      box(ax, py, 2, 2, col);
+      if (prev) {
+        const dist = Math.max(ax - prev.ax, Math.abs(py - prev.py));
+        const step = Math.max(2, Math.ceil(dist / 5));
+        for (let j = step; j < dist; j += step) {
+          box(prev.ax + (ax - prev.ax) * j / dist, prev.py + (py - prev.py) * j / dist, 2, 2, col);
+        }
+      }
+      prev = lastValid = { ax, py };
+    }
+    if (lastValid) {
+      box(lastValid.ax - 2, lastValid.py - 2, 6, 6, 0x498d, 3);
+      box(lastValid.ax, lastValid.py, 2, 2, white, 1);
+    }
+
+    if (active && calPct < 100) {
+      box(16, 439, 168, 4, hover, 2);
+      if (calPct > 0) box(16, 439, Math.round(168 * Math.min(100, calPct) / 100), 4, blue, 2);
+      text(calPct + "%", 188, 441, 36, colors.aqua, 0, 1, panel);
+    } else {
+      text(t("csiRel") + " " + (rel != null ? rel + "%" : "—"), 16, 441, 74, rel != null && rel >= 50 ? green : gray, 0, 0, panel);
+      text((rate != null ? rate : "—") + "/s", 92, 441, 62, colors.aqua, 0, 0.5, panel);
+      text(elapsedStr, 156, 441, 68, white, 0, 1, panel);
+    }
+
+    marquee(hint, 10, 467, 220, colors[hintTone] ?? gray, 0, black);
+
+    box(0, 233, 240, 1, line);
+    if (active) {
+      const sPaper = 0x4106, sCol = pink, sLbl = t("stopScan");
+      box(20, 240, 97, 40, sPaper, 10 | 64);
+      text(sLbl, 20, 260, 97, sCol, width(sLbl) > 85 ? 0 : 1, 0.5, sPaper);
+      hits.push({ action: "csiStop", x: 20, y: 240, w: 97, h: 40 });
+
+      const rPaper = hover, rCol = white, rLbl = t("csiRecal");
+      box(123, 240, 97, 40, rPaper, 10 | 128);
+      text(rLbl, 123, 260, 97, rCol, width(rLbl) > 85 ? 0 : 1, 0.5, rPaper);
+      hits.push({ action: "csiRecal", x: 123, y: 240, w: 97, h: 40 });
+    } else {
+      const sPaper = canStart ? blue : 0x18e4, sCol = canStart ? ink : gray, sLbl = t("csiStart");
+      box(20, 240, 154, 40, sPaper, 10 | 64);
+      text(sLbl, 20, 260, 154, sCol, width(sLbl) > 142 ? 0 : 1, 0.5, sPaper);
+      if (canStart) hits.push({ action: "csiStart", x: 20, y: 240, w: 154, h: 40 });
+
+      box(180, 240, 40, 40, hover, 10 | 128);
+      icon("gear", 200, 260, white);
+      hits.push({ action: "go:motionTargets", x: 180, y: 240, w: 40, h: 40 });
+    }
+
+    limit = 0;
+    words[0] = cursor;
+    words[1] = bottom;
+    words[2] = 185;
+  }
+  function layoutBle({ scanning, dur, left, activeMode, progress, count, alertCount, err, hasDevs, rows, filter, search, t, primaryAction, primaryLabel }) {
+    cursor = 3;
+    hits = [];
+    curBg = black;
+    view = "wifi-results";
+    bottom = 233;
+    const interactiveTop = !scanning && hasDevs;
+    box(24, 10, 150, 36, panel, 12);
+    [
+      ["", t("all")],
+      ["named", t("bleNamed")],
+      ["alerts", t("bleAlerts")]
+    ].forEach(([v, label], i) => {
+      const tx = 27 + i * 49;
+      const sel = interactiveTop && filter === v;
+      if (sel) box(tx, 13, 46, 30, blue, 9);
+      text(label, tx, 28, 46, sel ? ink : gray, 0, 0.5, sel ? blue : panel);
+      if (interactiveTop) hits.push({ action: "bleFilter:" + v, x: tx - 2, y: 4, w: 49, h: 44 });
+    });
+    const activeSearch = interactiveTop && !!search;
+    box(180, 10, 36, 36, !interactiveTop ? 0x18e4 : activeSearch ? blue : panel, 12);
+    icon("search", 198, 28, !interactiveTop ? gray : activeSearch ? ink : white);
+    if (interactiveTop) hits.push({ action: "search", x: 177, y: 4, w: 44, h: 44 });
+
+    let height = 0;
+    const x = 8, w = 224;
+    if (scanning) {
+      const alerts = alertCount || 0;
+      const ph = alerts > 0 ? 134 : 112;
+      box(x, 300, w, ph, panel, 10);
+      const scanLbl = t("bleScanning");
+      const sw = Math.min(width(scanLbl, 1), 128);
+      text(scanLbl, 17, 316, sw, white, 1, 0, panel);
+      text(t(activeMode ? "bleActiveScan" : "blePassiveScan"), 17 + sw + 4, 316, 206 - sw - 4, colors.aqua, 0, 1, panel);
+      box(17, 332, 206, 5, hover, 2);
+      const pw = Math.round(206 * Math.max(0, Math.min(1, progress ?? 0)));
+      if (pw > 0) box(17, 332, pw, 5, blue, 2);
+      box(17, 346, 100, 56, hover, 8);
+      text(t("remaining"), 17, 360, 100, gray, 0, 0.5, hover);
+      text(left + t("secUnit"), 17, 384, 100, blue, 2, 0.5, hover);
+      box(123, 346, 100, 56, hover, 8);
+      text(t("bleFound"), 123, 360, 100, gray, 0, 0.5, hover);
+      text(String(count ?? 0), 123, 384, 100, green, 2, 0.5, hover);
+      if (alerts > 0) {
+        text(t("bleAlertsCount"), 17, 418, 120, gray, 0, 0, panel);
+        text(String(alerts), 140, 418, 83, orange, 1, 1, panel);
+      }
+      marquee(t("bleWaitNote"), 10, 300 + ph + 16, 220, gray, 0, black);
+      box(0, 233, 240, 1, line);
+      const sLbl = t("stopScan"), sf = width(sLbl) > 142 ? 0 : 1;
+      box(20, 240, 154, 40, 0x4106, 10 | 64);
+      if (width(sLbl, sf) > 146) marquee(sLbl, 24, 260, 146, pink, sf, 0x4106);
+      else text(sLbl, 20, 260, 154, pink, sf, 0.5, 0x4106);
+      hits.push({ action: "bleStop", x: 20, y: 240, w: 154, h: 40 });
+      box(180, 240, 40, 40, 0x18e4, 10 | 128);
+      icon("gear", 200, 260, gray);
+      height = bottom - 48;
+    } else if (!hasDevs) {
+      box(x, 322, w, 92, panel, 12);
+      text(t("ble"), 16, 352, 208, white, 2, 0.5, panel);
+      const sub = err ? ("BLE " + err) : (t("scanDuration") + " " + dur + t("secUnit") + " · " + t("bleReady"));
+      const subCol = err ? orange : gray;
+      if (width(sub, 0) > 204) marquee(sub, 18, 384, 204, subCol, 0, panel);
+      else text(sub, 18, 384, 204, subCol, 0, 0.5, panel);
+      box(0, 233, 240, 1, line);
+      box(20, 240, 154, 40, blue, 10 | 64);
+      const f = width(primaryLabel) > 142 ? 0 : 1;
+      if (width(primaryLabel, f) > 146) marquee(primaryLabel, 24, 260, 146, ink, f, blue);
+      else text(primaryLabel, 20, 260, 154, ink, f, 0.5, blue);
+      hits.push({ action: primaryAction, x: 20, y: 240, w: 154, h: 40 });
+      box(180, 240, 40, 40, hover, 10 | 128);
+      icon("gear", 200, 260, white);
+      hits.push({ action: "go:bleOptions", x: 180, y: 240, w: 40, h: 40 });
+      height = bottom - 48;
+    } else {
+      if (!rows.length) {
+        text(t("empty"), x + 2, 325, w - 4, gray, 0, 0.5, black);
+        height = 60;
+      } else {
+        let drawn = 0;
+        for (let i = 0; i < rows.length; i++) {
+          const ry = 297 + i * 46;
+          if (ry + 46 > 3380) break;
+          const item = rows[i];
+          const cy = ry + 23;
+          const tone = item.rssi > -60 ? green : item.rssi > -75 ? blue : orange;
+          for (let b = 0; b < 4; b++) {
+            const bh = [4, 7, 11, 15][b];
+            box(12 + 5 * b, cy + 7 - bh, 3, bh, item.rssi >= -92 + b * 11 ? tone : line);
+          }
+          const rssiStr = String(item.rssi);
+          const rw = width(rssiStr);
+          text(rssiStr, x + w - 26 - rw, cy, rw, white, 1, 0);
+          icon("next", x + w - 11, cy, gray);
+          const avail = w - 8 - 28 - 22 - (rw + 8);
+          const isAlert = item.tag === "airtag" || item.tag === "flipper" || item.tag === "skimmer";
+          const label = item.name || (item.vendor ? item.vendor + " · " + item.addr.slice(-5) : t("bleUnnamed") + " · " + item.addr.slice(-5));
+          networkName(label, x + 32, cy - 9, avail, black);
+          const tagLbl = item.tag === "airtag" ? t("bleAirTag")
+            : item.tag === "flipper" ? t("bleFlipper")
+            : item.tag === "skimmer" ? t("bleSkimmer")
+            : item.tag === "audio" ? t("bleAudio")
+            : item.vendor || item.addr;
+          const meta = tagLbl + (item.frames ? " · " + item.frames : "") + (item.selected ? " ✓" : "");
+          const subCol = isAlert ? orange : item.selected ? colors.aqua : gray;
+          text(meta, x + 32, cy + 9, avail, subCol, 0, 0, black);
+          if (i < rows.length - 1) box(x, ry + 45, w, 1, line);
+          hits.push({ action: "bleDev:" + i, x, y: ry, w, h: 46 });
+          drawn++;
+        }
+        height = drawn * 46 + 1;
+      }
+      box(0, 233, 240, 1, line);
+      box(20, 240, 154, 40, blue, 10 | 64);
+      const f = width(primaryLabel) > 142 ? 0 : 1;
+      if (width(primaryLabel, f) > 146) marquee(primaryLabel, 24, 260, 146, ink, f, blue);
+      else text(primaryLabel, 20, 260, 154, ink, f, 0.5, blue);
+      hits.push({ action: primaryAction, x: 20, y: 240, w: 154, h: 40 });
+      box(180, 240, 40, 40, hover, 10 | 128);
+      icon("gear", 200, 260, white);
+      hits.push({ action: "go:bleOptions", x: 180, y: 240, w: 40, h: 40 });
+    }
+
+    height = Math.min(3200, Math.max(bottom - 48, Math.ceil(height)));
+    limit = Math.max(0, height - bottom + 48);
+    words[0] = cursor;
+    words[1] = bottom;
+    words[2] = height;
+  }
+  function layoutCapture({ title, active, mode, targetLabel, channel, packets, mgmt, ctrl, data, events, pps, bytes, capacity, progress, full, timeStr, stateText, stateTone, hint, hintTone, t }) {
+    cursor = 3;
+    hits = [];
+    curBg = black;
+    view = "capture-view";
+    bottom = 233;
+    icon("back", 36, 28);
+    icon("home", 204, 28, white);
+    if (width(title, 2) > 134) marquee(title, 53, 28, 134, white, 2, black);
+    else text(title, 53, 28, 134, white, 2, 0.5, black);
+    hits.push({ action: "back", x: 0, y: 0, w: 58, h: 48 });
+    hits.push({ action: "home", x: 182, y: 0, w: 58, h: 48 });
+    box(0, 47, 240, 1, line);
+
+    const modeKeys = ["capRaw", "capBeacon", "capProbe", "capEvents"];
+    box(8, 300, 224, 30, panel, 10);
+    for (let i = 0; i < 4; i++) {
+      const tx = 11 + i * 55;
+      const sel = mode === i;
+      const bg = sel ? (active ? hover : blue) : panel;
+      const fg = sel ? (active ? white : ink) : gray;
+      if (sel) box(tx, 303, 53, 24, bg, 8);
+      text(t(modeKeys[i]), tx, 315, 53, fg, 0, 0.5, bg);
+      if (!active) hits.push({ action: "capMode:" + i, x: tx, y: 300, w: 55, h: 30 });
+    }
+
+    box(8, 334, 224, 30, panel, 10);
+    text(targetLabel, 17, 349, 134, white, 0, 0, panel);
+    text("CH " + channel, 152, 349, 58, colors.aqua, 0, 1, panel);
+    if (!active) {
+      icon("next", 221, 349, gray);
+      hits.push({ action: "go:captureTargets", x: 8, y: 334, w: 224, h: 30 });
+    }
+
+    box(8, 368, 224, 90, panel, 10);
+    const pStr = String(packets);
+    const pw0 = Math.min(100, width(pStr, 2) + 2);
+    text(pStr, 16, 383, pw0, white, 2, 0, panel);
+    text(t("capPkts"), 20 + pw0, 384, 42, gray, 0, 0, panel);
+    text(stateText, 128, 384, 95, colors[stateTone] ?? gray, 0, 1, panel);
+
+    box(16, 400, 208, 5, hover, 2);
+    const fillRatio = Math.max(0, Math.min(1, progress));
+    const barW = Math.round(208 * fillRatio);
+    const barCol = active ? blue : full ? orange : green;
+    if (barW > 0) box(16, 400, barW, 5, barCol, 2);
+
+    const kbStr = bytes >= 1024 ? Math.round(bytes / 1024) + " KB" : bytes + " B";
+    text(kbStr, 16, 421, 70, colors.aqua, 0, 0, panel);
+    text(pps + "/s", 88, 421, 64, green, 0, 0.5, panel);
+    text(timeStr, 154, 421, 70, white, 0, 1, panel);
+
+    const famStr = "M:" + mgmt + " C:" + ctrl + " D:" + data;
+    text(famStr, 16, 444, 146, gray, 0, 0, panel);
+    const bufPct = capacity > 0 ? Math.min(100, Math.round(bytes * 100 / capacity)) : 0;
+    if (events > 0) {
+      text("!" + events, 164, 444, 60, orange, 0, 1, panel);
+    } else {
+      text(bufPct + "%", 164, 444, 60, gray, 0, 1, panel);
+    }
+
+    marquee(hint, 10, 470, 220, colors[hintTone] ?? gray, 0, black);
+
+    box(0, 233, 240, 1, line);
+    if (active) {
+      const sLbl = t("stopScan");
+      box(20, 240, 200, 40, 0x4106, 10 | 64 | 128);
+      text(sLbl, 20, 260, 200, pink, width(sLbl) > 180 ? 0 : 1, 0.5, 0x4106);
+      hits.push({ action: "capStop", x: 20, y: 240, w: 200, h: 40 });
+    } else if (packets > 0) {
+      const bLbl = t("capBrowse");
+      box(20, 240, 88, 40, blue, 10 | 64);
+      text(bLbl, 20, 260, 88, ink, width(bLbl) > 78 ? 0 : 1, 0.5, blue);
+      hits.push({ action: "go:captureBrowse", x: 20, y: 240, w: 88, h: 40 });
+
+      const rLbl = t("capRestart");
+      box(114, 240, 60, 40, hover, 10);
+      text(rLbl, 114, 260, 60, white, width(rLbl) > 52 ? 0 : 1, 0.5, hover);
+      hits.push({ action: "capStart", x: 114, y: 240, w: 60, h: 40 });
+
+      box(180, 240, 40, 40, hover, 10 | 128);
+      icon("gear", 200, 260, white);
+      hits.push({ action: "go:captureOptions", x: 180, y: 240, w: 40, h: 40 });
+    } else {
+      const sLbl = t("capStart");
+      box(20, 240, 154, 40, blue, 10 | 64);
+      text(sLbl, 20, 260, 154, ink, width(sLbl) > 142 ? 0 : 1, 0.5, blue);
+      hits.push({ action: "capStart", x: 20, y: 240, w: 154, h: 40 });
+
+      box(180, 240, 40, 40, hover, 10 | 128);
+      icon("gear", 200, 260, white);
+      hits.push({ action: "go:captureOptions", x: 180, y: 240, w: 40, h: 40 });
+    }
+
+    limit = 0;
+    words[0] = cursor;
+    words[1] = bottom;
+    words[2] = 185;
+  }
+  function layoutCaptureList({ title, rows, t }) {
+    cursor = 3;
+    hits = [];
+    curBg = black;
+    view = "capture-list";
+    bottom = 233;
+    icon("back", 36, 28);
+    icon("home", 204, 28, white);
+    if (width(title, 2) > 134) marquee(title, 53, 28, 134, white, 2, black);
+    else text(title, 53, 28, 134, white, 2, 0.5, black);
+    hits.push({ action: "back", x: 0, y: 0, w: 58, h: 48 });
+    hits.push({ action: "home", x: 182, y: 0, w: 58, h: 48 });
+    box(0, 47, 240, 1, line);
+
+    let height = 0;
+    const x = 8, w = 224;
+    if (!rows.length) {
+      text(t("capNoFrames"), x + 2, 330, w - 4, gray, 0, 0.5, black);
+      height = bottom - 48;
+    } else {
+      let drawn = 0;
+      for (let i = 0; i < rows.length; i++) {
+        const ry = 297 + i * 46;
+        if (ry + 46 > 3380) break;
+        const p = rows[i];
+        const cy = ry + 23;
+        const tagCol = p.deauth ? pink : p.eapol ? orange : p.kind === "Beacon" ? blue :
+          p.kind.startsWith("Probe") ? colors.aqua : p.kind === "Data" ? green : gray;
+        box(x, cy - 11, 56, 22, panel, 6);
+        text(p.kind, x, cy, 56, tagCol, 0, 0.5, panel);
+        const topLbl = p.label || p.addr2 || p.addr1 || ("#" + p.seq);
+        const avail = w - 62 - 18;
+        marquee(topLbl, x + 62, cy - 9, avail, white, 1, black);
+        const sub = "#" + p.seq + " · " + (p.tsMs / 1000).toFixed(2) + "s · " + p.len + "B" +
+          (p.label && p.addr2 ? " · " + p.addr2.slice(-8) : "");
+        text(sub, x + 62, cy + 9, avail, gray, 0, 0, black);
+        icon("next", x + w - 11, cy, gray);
+        if (i < rows.length - 1) box(x, ry + 45, w, 1, line);
+        hits.push({ action: "capPkt:" + i, x, y: ry, w, h: 46 });
+        drawn++;
+      }
+      height = drawn * 46 + 1;
+    }
+
+    box(0, 233, 240, 1, line);
+    const hasRows = rows.length > 0;
+    const ePaper = hasRows ? blue : 0x18e4, eCol = hasRows ? ink : gray;
+    const eLbl = t("capExportUsb");
+    box(20, 240, 154, 40, ePaper, 10 | 64);
+    text(eLbl, 20, 260, 154, eCol, width(eLbl) > 142 ? 0 : 1, 0.5, ePaper);
+    if (hasRows) hits.push({ action: "capExport", x: 20, y: 240, w: 154, h: 40 });
+    box(180, 240, 40, 40, hover, 10 | 128);
+    icon("gear", 200, 260, white);
+    hits.push({ action: "go:captureOptions", x: 180, y: 240, w: 40, h: 40 });
+
+    height = Math.min(3200, Math.max(bottom - 48, Math.ceil(height)));
+    limit = Math.max(0, height - bottom + 48);
+    words[0] = cursor;
+    words[1] = bottom;
+    words[2] = height;
+  }
   function pick(x,y,offset) {
     const py=y>=48 && y<bottom?296+y-48+offset:y;
     return hits.find(b=>x>=b.x && x<b.x+b.w && py>=b.y && py<b.y+b.h);
   }
-  return {layout,pick,get buffer(){return words.buffer;},get limit(){return limit;},
+  return {layout,layoutWifi,layoutDual,layoutMap,layoutMotion,layoutBle,layoutCapture,layoutCaptureList,pick,get buffer(){return words.buffer;},get limit(){return limit;},
     get hits(){return hits;},get bottom(){return bottom;}};
 }

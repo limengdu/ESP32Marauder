@@ -10,10 +10,16 @@ import { tiles, words } from "./catalog.ts";
 
 const W = 240, H = 296, TOP = 48;
 const white = "#f5f8fc", gray = "#afbdcd", blue = "#51c8ff", green = "#51e2af";
+const scanDurations = [10, 15, 30, 60, 120, 300];
 const labels: Record<string,string[]> = words;
 const pad = (n:number) => n < 10 ? "0"+n : ""+n;
-const board = { mv:-1, second:0, minute:-1, link:null, stats:null, language:1, screen:"home", x:0, y:0, slide:0, route:0, parent:0, pressed:-1, slot:0, paint:null as ArrayBuffer|null,
+const board = { mv:-1, second:0, minute:-1, link:null, stats:null, language:1, screen:"home", x:0, y:0, slide:0, snap:0, route:0, parent:0, pressed:-1, slot:0, paint:null as ArrayBuffer|null,
   pull:0, shortSwipe:1, level:-1, networkAction:0, networkName:"", networkKey:"", networkState:0,
+  savedLinks:null as any, savedSsids:[] as string[], mapPoints:[] as any[], mapSave:null as any,
+  scanDuration:15, chanHop:1, fixedChannel:1, scanCmd:0, scanTarget:"", scanChannel:0, scan:null as any,
+  csiCmd:0, csiTarget:"", csiSsid:"", csiChannel:0, csi:null as any,
+  bleCmd:0, bleTarget:"", bleDuration:15, bleActive:1, ble:null as any, busy:0,
+  capCmd:0, capMode:0, capDuration:30, capChannel:1, capTarget:"", capture:null as any,
   pressAmt:0, pressX:0, pressY:0, rippleX:0, rippleY:0, rippleP:0, scrollA:0, scrollOver:0, bootP:0, pulse:0 };
 (globalThis as typeof globalThis & { pocketBoard: typeof board }).pocketBoard = board;
 
@@ -23,6 +29,7 @@ export default function Launcher() {
   const wifi = networkPanel(board,t);
   const Network = wifi.Panel;
   const [shortSwipe,setShortSwipe] = createSignal(true);
+  const [scanDur,setScanDur] = createSignal(15);
   const [screen,setScreen] = createSignal("home");
   const [scene,setScene] = createSignal("idle");
   const [renderX,setRenderX] = createSignal(0);
@@ -35,7 +42,33 @@ export default function Launcher() {
     get language(){return board.language;}, get mv(){return board.mv;},
     get second(){return board.second;}, get minute(){return board.minute;},
     get level(){return board.level;}, get stats(){return board.stats;},
-    get networkState(){return board.networkState;}, get link(){return board.link;}
+    get networkState(){return board.networkState;},
+    get networkAction(){return board.networkAction;}, set networkAction(v:number){board.networkAction=v;},
+    get link(){return board.link;}, get savedLinks(){return board.savedLinks;}, get savedSsids(){return board.savedSsids;},
+    get mapPoints(){return board.mapPoints;}, get mapSave(){return board.mapSave;}, set mapSave(v:any){board.mapSave=v;},
+    get scanDuration(){return board.scanDuration;}, set scanDuration(v:number){board.scanDuration=v;},
+    get chanHop(){return board.chanHop;}, set chanHop(v:number){board.chanHop=v;},
+    get fixedChannel(){return board.fixedChannel;}, set fixedChannel(v:number){board.fixedChannel=v;},
+    get scanCmd(){return board.scanCmd;}, set scanCmd(v:number){board.scanCmd=v;},
+    get scanTarget(){return board.scanTarget;}, set scanTarget(v:string){board.scanTarget=v;},
+    get scanChannel(){return board.scanChannel;}, set scanChannel(v:number){board.scanChannel=v;},
+    get scan(){return board.scan;},
+    get csiCmd(){return board.csiCmd;}, set csiCmd(v:number){board.csiCmd=v;},
+    get csiTarget(){return board.csiTarget;}, set csiTarget(v:string){board.csiTarget=v;},
+    get csiSsid(){return board.csiSsid;}, set csiSsid(v:string){board.csiSsid=v;},
+    get csiChannel(){return board.csiChannel;}, set csiChannel(v:number){board.csiChannel=v;},
+    get csi(){return board.csi;},
+    get bleCmd(){return board.bleCmd;}, set bleCmd(v:number){board.bleCmd=v;},
+    get bleTarget(){return board.bleTarget;}, set bleTarget(v:string){board.bleTarget=v;},
+    get bleDuration(){return board.bleDuration;}, set bleDuration(v:number){board.bleDuration=v;},
+    get bleActive(){return board.bleActive;}, set bleActive(v:number){board.bleActive=v;},
+    get ble(){return board.ble;},
+    get capCmd(){return board.capCmd;}, set capCmd(v:number){board.capCmd=v;},
+    get capMode(){return board.capMode;}, set capMode(v:number){board.capMode=v;},
+    get capDuration(){return board.capDuration;}, set capDuration(v:number){board.capDuration=v;},
+    get capChannel(){return board.capChannel;}, set capChannel(v:number){board.capChannel=v;},
+    get capTarget(){return board.capTarget;}, set capTarget(v:string){board.capTarget=v;},
+    get capture(){return board.capture;}
   },toggleLanguage);
   const pageSpring = createSpring({ stiffness: 460, damping: 38, precision: 0.4, vPrecision: 10 });
   const pullSpring = createSpring({ stiffness: 560, damping: 45, precision: 0.5, vPrecision: 14 });
@@ -43,8 +76,8 @@ export default function Launcher() {
   const pressSpring = createSpring({ stiffness: 920, damping: 46, precision: 1, vPrecision: 20 });
   const bootSpring = createSpring({ stiffness: 260, damping: 29, initial: 0, precision: 1, vPrecision: 12 });
   const isMenu = ()=>layer(screen())>=3;
-  let startPage=0, hiding=false, blocked=false, tapReady=false, cooldown=0;
-  let pageDragRaw=0, pullDragStart=0, slideDragStart=0, pressedTile=-1;
+  let startPage=0, hiding=false, blocked=false, tapReady=false, touching=false, cooldown=0;
+  let pageDragRaw=0, pullDragStart=0, slideDragStart=0, pressedTile=-1, panLastX=0, panLastY=0;
   let bootStarted=false, prevSecond=0, rippleAge=-1, scrollHold=0;
   function triggerRipple(x:number,y:number) {
     board.rippleX=Math.round(x);
@@ -64,22 +97,29 @@ export default function Launcher() {
   const list = createScroller({ max:()=>panels.limit, extent:()=>Math.max(1,panels.bottom-TOP), overscroll:28 });
   const routes:string[] = [];
   let closing = false, axis = "", lastMv = -1, lastMinute = -2;
+  let navMode: "" | "push" | "pop" | "drag" | "cancel" = "", pendingSlide = false, restoreOffset: number | null = null;
 
   function open(id:string) {
     routes.push(screen());
     if (id!=="network" && id!=="clock") {
       panels.enter(id);
       id="preview";
+      restoreOffset=null;
+      scrollHold=0;
       list.scrollTo(0,{immediate:true});
+      board.snap=3;
     }
+    navMode="";
     setScreen(id);
     slideSpring.snap(W);
-    slideSpring.set(0,0);
+    pendingSlide=true;
   }
   function back(vx=0) {
     if (isMenu()) { settle(false); return; }
     if (!routes.length) return;
     if (screen()==="network") wifi.clear();
+    pendingSlide=false;
+    navMode="";
     closing = true;
     slideSpring.set(W, Math.max(0, Math.min(2200, vx)));
   }
@@ -97,8 +137,31 @@ export default function Launcher() {
     } else if (screen()==="preview") {
       const result=panels.tap(x,y);
       if (result!==undefined) triggerRipple(x,y);
+      if (result==="pushNested") {
+        restoreOffset=null;
+        scrollHold=0;
+        list.scrollTo(0,{immediate:true});
+        board.snap=1;
+        navMode="push";
+        slideSpring.snap(W);
+        pendingSlide=true;
+        return;
+      }
+      if (result==="popNested") {
+        navMode="pop";
+        slideSpring.snap(0);
+        slideSpring.set(W,0);
+        return;
+      }
       if (typeof result==="object") {
-        if (wifi.reconnect(result.reconnect)) open("network");
+        if (board.savedSsids?.includes(result.reconnect) && (board.networkState===0 || board.networkState===3)) {
+          wifi.preset(result.reconnect);
+          board.networkName=result.reconnect;
+          board.networkAction=3;
+          open("network");
+        } else if (wifi.reconnect(result.reconnect)) {
+          open("network");
+        }
         return;
       }
       if (result==="network" || result==="clock") { open(result); return; }
@@ -124,16 +187,22 @@ export default function Launcher() {
           else if (x>=123) { triggerRipple(x,y); open("tools"); }
         } else if (y>=202 && y<258) { triggerRipple(x,y); open("device"); }
       } else {
-        if ((y-TOP)%54>=49) return;
-        const row=Math.floor((y-TOP)/54);
-        if (row<=3) triggerRipple(x,y);
+        if ((y-TOP)%47>=43) return;
+        const row=Math.floor((y-TOP)/47);
+        if (row<0 || row>4) return;
+        triggerRipple(x,y);
         if (row===0) open("network");
         if (row===1) toggleLanguage();
         if (row===2) {
           board.shortSwipe=shortSwipe()?0:1;
           setShortSwipe(!!board.shortSwipe);
         }
-        if (row===3) open("clock");
+        if (row===3) {
+          const idx=scanDurations.indexOf(board.scanDuration);
+          board.scanDuration=scanDurations[(idx+1)%scanDurations.length];
+          setScanDur(board.scanDuration);
+        }
+        if (row===4) open("clock");
       }
     } else if (screen()==="clock") {
       if (y>=124 && y<177) {
@@ -151,8 +220,13 @@ export default function Launcher() {
     tapSlop:5, panSlop:5,
     onDown(c) {
       axis = "";
+      touching = true;
       if (bootSpring.active) bootSpring.snap(255);
-      blocked=closing || hiding || board.second<cooldown || slideSpring.value>6;
+      if ((navMode==="push" || navMode==="cancel") && !pendingSlide && slideSpring.value<=16) {
+        slideSpring.snap(0);
+        navMode="";
+      }
+      blocked=closing || hiding || navMode!=="" || pendingSlide || board.second<cooldown || slideSpring.value>16;
       tapReady=!isMenu() || pullSpring.value>=H-4;
       if (blocked) return;
       if (screen()==="home") {
@@ -172,24 +246,38 @@ export default function Launcher() {
         board.pressY=Math.round(c.y);
       }
     },
-    onUp() { pressSpring.set(0); },
+    onUp() { touching = false; pressSpring.set(0); },
     onTap(c) { tap(c.startX,c.startY); },
     onPanStart(c) {
       pressSpring.set(0);
       if (closing || hiding || blocked) return;
+      if (screen()==="preview" && panels.id==="plot") {
+        if (c.startY>=TOP && c.startY<panels.bottom) {
+          axis="mapPan";
+          panLastX=c.dx;
+          panLastY=c.dy;
+          panels.pan(c.dx,c.dy);
+        }
+        return;
+      }
+      const leftEdgeBack = screen()!=="home" && !isMenu() && c.startX<=56 && c.dx>0 && c.dx>Math.abs(c.dy)*0.55;
       if (isMenu()) {
         axis="hide";
         pullDragStart=pullSpring.value;
         pullSpring.snap(pullDragStart);
-      } else if (Math.abs(c.dx)>Math.abs(c.dy)*1.15) {
+      } else if (leftEdgeBack || Math.abs(c.dx)>Math.abs(c.dy)*1.15) {
         if (screen()==="home") {
           axis="page";
           startPage=pageSpring.value>=W/2?W:0;
           pageDragRaw=pageSpring.value;
           pageSpring.snap(pageSpring.value);
         } else if (c.dx>0) {
-          if(screen()==="preview" && panels.nested) axis="nested";
-          else {
+          if(screen()==="preview" && panels.nested) {
+            navMode="drag";
+            axis="nested";
+            slideDragStart=0;
+            slideSpring.snap(0);
+          } else {
             axis="back";
             slideDragStart=slideSpring.value;
             slideSpring.snap(slideDragStart);
@@ -211,8 +299,13 @@ export default function Launcher() {
         const displayed=pageDragRaw<0?-rubberBand(-pageDragRaw,W,28):pageDragRaw>W?W+rubberBand(pageDragRaw-W,W,28):pageDragRaw;
         pageSpring.snap(displayed);
       }
-      if (axis==="back") slideSpring.snap(Math.min(W,Math.max(0,slideDragStart+c.dx)));
+      if (axis==="back" || axis==="nested") slideSpring.snap(Math.min(W,Math.max(0,slideDragStart+c.dx)));
       if (axis==="list") list.drag(-c.fdy);
+      if (axis==="mapPan") {
+        panels.pan(c.dx-panLastX,c.dy-panLastY);
+        panLastX=c.dx;
+        panLastY=c.dy;
+      }
       if (axis==="reveal" || axis==="hide") {
         const quick=screen()==="quick";
         const delta=(quick?1:-1)*c.dy;
@@ -239,18 +332,27 @@ export default function Launcher() {
         settle(opening?commit:!(commit || sideways),(screen()==="quick"?1:-1)*c.vy);
       }
       if (axis==="back" || axis==="nested") {
-        if (c.dx>=46 || (c.dx>=20 && c.vx>430)) {
-          if (axis==="nested") panels.back();
-          else back(c.vx);
-        } else slideSpring.set(0,Math.max(-1800,Math.min(1800,c.vx)));
+        if (c.dx>=34 || (c.dx>=14 && c.vx>240)) {
+          if (axis==="nested") {
+            navMode="pop";
+            slideSpring.set(W,Math.max(0,Math.min(2200,c.vx)));
+          } else {
+            back(c.vx);
+          }
+        } else {
+          if (axis==="nested") navMode="cancel";
+          slideSpring.set(0,Math.max(-1800,Math.min(1800,c.vx)));
+        }
       }
       axis="";
     },
     onCancel() {
+      touching = false;
       pressSpring.set(0);
       if (axis==="page") pageSpring.set(startPage,0);
       if (axis==="list") list.endDrag(0);
       if (axis==="back") slideSpring.set(0,0);
+      if (axis==="nested") { navMode="cancel"; slideSpring.set(0,0); }
       if (axis==="reveal" || axis==="hide") settle(axis==="hide",0);
       axis="";
     },
@@ -267,16 +369,35 @@ export default function Launcher() {
     pageSpring.step(dt); list.step(); slideSpring.step(dt); pullSpring.step(dt); pressSpring.step(dt); bootSpring.step(dt);
     wifi.update(screen()==="network");
     setShortSwipe(!!board.shortSwipe);
+    if (scanDur()!==board.scanDuration) setScanDur(board.scanDuration);
     if (hiding && pullSpring.value<=0.5) {
       hiding=false;
-      cooldown=board.second+.075;
+      cooldown=board.second+.04;
       routes.length=0;
       setScreen("home");
     }
-    if (closing && slideSpring.value>=W-0.5) {
+    if (closing && slideSpring.value>=W-2) {
       closing=false;
-      if(screen()==="preview") panels.leave();
+      restoreOffset=null;
+      if(screen()==="preview") { panels.leave(); board.snap=3; }
       setScreen(routes.pop() ?? "home");
+      slideSpring.snap(0);
+    }
+    if (navMode==="push" && !pendingSlide && slideSpring.value<=1.5) {
+      navMode="";
+      slideSpring.snap(0);
+    }
+    if (navMode==="pop" && slideSpring.value>=W-2) {
+      panels.back();
+      restoreOffset=panels.offset;
+      scrollHold=0;
+      list.stop();
+      board.snap=2;
+      navMode="";
+      slideSpring.snap(0);
+    }
+    if (navMode==="cancel" && slideSpring.value<=1.5) {
+      navMode="";
       slideSpring.snap(0);
     }
     if (pressedTile>=0 && ((pressSpring.value<=2 && !pressSpring.active) || screen()!=="home" || Math.round(pageSpring.value)!==Math.floor(pressedTile/6)*W)) {
@@ -304,11 +425,25 @@ export default function Launcher() {
     if (language()!==board.language) setLanguage(board.language);
     board.level=level();
     const active=screen()==="preview";
-    board.paint=panels.tick(active,!!axis) || null;
+    const scrolling = touching || !!axis || (active && (list.state()!=="idle" || scrollHold>0.2));
+    const uiBusy = scrolling || closing || hiding || pendingSlide || navMode!=="" ||
+      pageSpring.active || pullSpring.active || slideSpring.active;
+    board.busy = uiBusy ? 1 : 0;
+    const idle=!axis && !closing && !pendingSlide && navMode==="" && slideSpring.value<=1;
+    const holdPaint = restoreOffset===null && axis!=="mapPan" && (scrolling || closing || navMode==="pop");
+    board.paint=panels.tick(active,holdPaint,idle) || null;
     if (active) {
-      if (board.paint && !axis) {
-        const target=Math.max(0,Math.min(panels.offset,panels.limit));
-        if (Math.round(list.offset())!==target) list.scrollTo(target,{immediate:true});
+      if (panels.consumeReset()) {
+        restoreOffset=null;
+        list.scrollTo(0,{immediate:true});
+      } else if (restoreOffset!==null) {
+        const target=Math.max(0,Math.min(restoreOffset,panels.limit));
+        restoreOffset=null;
+        list.scrollTo(target,{immediate:true});
+      } else if (board.paint && !scrolling) {
+        const cur=list.offset();
+        const clamped=Math.max(0,Math.min(cur,panels.limit));
+        if (cur!==clamped) list.scrollTo(clamped,{immediate:true});
       }
       panels.offset=Math.round(list.offset());
       if (list.state()!=="idle" || axis==="list") scrollHold=0.45;
@@ -323,15 +458,20 @@ export default function Launcher() {
     }
     board.pull=Math.round(pullSpring.value);
     board.screen=active?panels.id:screen();
-    board.route=layer(screen());
-    board.parent=layer(routes[routes.length-1] ?? "home");
+    if (active && navMode!=="") {
+      board.route=1;
+      board.parent=5;
+    } else {
+      board.route=layer(screen());
+      board.parent=layer(routes[routes.length-1] ?? "home");
+    }
     board.slide=Math.round(slideSpring.value);
     board.pressed=pressedTile;
     board.pressAmt=Math.round(pressSpring.value);
     board.bootP=bootStarted?Math.round(bootSpring.value):0;
     board.pulse=board.networkState===1 && (screen()==="quick" || screen()==="network")
       ? Math.round((0.5-0.5*Math.cos(now*5.0))*255) : 0;
-    const curMenuKey = isMenu() ? screen()+"|"+language()+"|"+level()+"|"+clock()+"|"+(shortSwipe()?1:0)+"|"+board.networkState : "";
+    const curMenuKey = isMenu() ? screen()+"|"+language()+"|"+level()+"|"+clock()+"|"+(shortSwipe()?1:0)+"|"+scanDur()+"|"+board.networkState : "";
     if (prime<0) {
       if (isMenu()) menuKey=curMenuKey;
       board.slot=isMenu()?board.route+2:active?4:3;
@@ -357,6 +497,10 @@ export default function Launcher() {
     }
     board.x=Math.round(pageSpring.value);
     board.y=active?Math.round(list.offset()):0;
+    if (pendingSlide) {
+      pendingSlide=false;
+      slideSpring.set(0,0);
+    }
   });
 
   return (
@@ -377,7 +521,7 @@ export default function Launcher() {
               style={{insetL:8+i()%2*115+Math.floor(i()/6)*W,insetT:Math.floor(i()%6/2)*78,
                 radius:i()%6>=4?20:14,bgColor:tile.bg}}>
               <Image class="w-[32] h-[32]" src={tile.file}/>
-              <Text class="text-base" style={{textColor:tile.key==="wifi" || tile.key==="capture" || tile.key==="motion"?gray:white}}>{t(tile.key)}</Text>
+              <Text class="text-base" style={{textColor:tile.key==="capture"?gray:white}}>{t(tile.key)}</Text>
             </View>
           }</For>
         </View>
@@ -416,11 +560,11 @@ export default function Launcher() {
             </View>
           </Show>
           <Show when={scene()==="settings"}>
-            <For each={["network","language","flow","clock"]}>{(key,i)=>
-              <View class="absolute left-[8] w-[224] h-[49] rounded-xl items-center px-3 gap-2" style={{insetT:TOP+i()*54,bgColor:"#10151c"}}>
-                <Image class="w-[23] h-[23]" src={["wifi.png","language.png","swipe.png","clock.png"][i()]}/>
+            <For each={["network","language","flow","scanDuration","clock"]}>{(key,i)=>
+              <View class="absolute left-[8] w-[224] h-[43] rounded-xl items-center px-3 gap-2" style={{insetT:TOP+i()*47,bgColor:"#10151c"}}>
+                <Image class="w-[21] h-[21]" src={["wifi.png","language.png","swipe.png","dual.png","clock.png"][i()]}/>
                 <Text class="text-sm font-bold text-white">{t(key)}</Text>
-                <Text class="absolute right-[12] text-sm" style={{textColor:blue}}>{i()===0?"›":i()===1?t("switchLanguage"):i()===2?t(shortSwipe()?"short":"normal"):clock()}</Text>
+                <Text class="absolute right-[12] text-sm" style={{textColor:blue}}>{i()===0?"›":i()===1?t("switchLanguage"):i()===2?t(shortSwipe()?"short":"normal"):i()===3?scanDur()+t("secUnit"):clock()}</Text>
               </View>
             }</For>
           </Show>

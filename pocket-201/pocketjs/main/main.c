@@ -9,14 +9,20 @@
 #include "hal/uart_ll.h"
 #include "nvs.h"
 #include "nvs_flash.h"
+#include "ble.h"
+#include "capture.h"
+#include "csi.h"
 #include "layers.h"
 #include "network.h"
 #include "position.h"
+#include "scanner.h"
+#include "storage.h"
 #include "esp_chip_info.h"
 #include "pocket/guest_idf.h"
 #include "pocket/package_source.h"
 #include "pocket_profile.h"
 #include "pocketjs_bundle_launcher.h"
+#include <math.h>
 #include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -30,8 +36,29 @@ static atomic_int voltage = -1;
 static atomic_uint last_sample;
 static int clock_base = -1;
 static nvs_handle_t preferences;
-static uint8_t language, short_swipe = 1;
+static uint8_t language, short_swipe = 1, chan_hop = 1, fixed_channel = 1;
+static uint16_t scan_duration = 15;
 static pocket_guest_idf *guest;
+
+static bool valid_scan_duration(int value)
+{
+    return value == 10 || value == 15 || value == 30 ||
+           value == 60 || value == 120 || value == 300;
+}
+
+static bool valid_fixed_channel(int ch)
+{
+    if (ch >= 1 && ch <= 13) return true;
+    static const uint8_t ch5[] = {
+        36, 40, 44, 48, 52, 56, 60, 64,
+        100, 104, 108, 112, 116, 132, 136, 140, 144,
+        149, 153, 157, 161, 165,
+    };
+    for (size_t i = 0; i < sizeof(ch5); i++) {
+        if (ch == ch5[i]) return true;
+    }
+    return false;
+}
 
 static void check_status(int32_t status, const char *stage)
 {
@@ -88,6 +115,101 @@ static int read_atom(JSContext *js, JSValue board, JSAtom atom)
     return number;
 }
 
+static bool parse_map_bssid(const char *str, uint8_t out[6])
+{
+    if (!str) return false;
+    unsigned b[6];
+    if (sscanf(str, "%2x:%2x:%2x:%2x:%2x:%2x", &b[0], &b[1], &b[2], &b[3], &b[4], &b[5]) != 6) {
+        return false;
+    }
+    for (int i = 0; i < 6; i++) out[i] = (uint8_t)b[i];
+    return true;
+}
+
+static void publish_map_points(JSContext *js, JSValue board)
+{
+    saved_map_pt_t pts[STORAGE_MAX_MAP_PTS];
+    size_t n = storage_load_map_pts(pts, STORAGE_MAX_MAP_PTS);
+    JSValue arr = JS_NewArray(js);
+    for (size_t i = 0; i < n; i++) {
+        char mac[18];
+        snprintf(mac, sizeof(mac), "%02X:%02X:%02X:%02X:%02X:%02X",
+                 pts[i].bssid[0], pts[i].bssid[1], pts[i].bssid[2],
+                 pts[i].bssid[3], pts[i].bssid[4], pts[i].bssid[5]);
+        JSValue obj = JS_NewObject(js);
+        double scale = pts[i].mode ? 1000000.0 : 1000.0;
+        JS_SetPropertyStr(js, obj, "bssid", JS_NewString(js, mac));
+        JS_SetPropertyStr(js, obj, "mode", JS_NewString(js, pts[i].mode ? "geo" : "indoor"));
+        JS_SetPropertyStr(js, obj, "rssi", JS_NewInt32(js, pts[i].rssi));
+        JS_SetPropertyStr(js, obj, "x", JS_NewFloat64(js, (double)pts[i].x_e6 / scale));
+        JS_SetPropertyStr(js, obj, "y", JS_NewFloat64(js, (double)pts[i].y_e6 / scale));
+        JS_SetPropertyStr(js, obj, "ts", JS_NewUint32(js, pts[i].ts));
+        JS_SetPropertyUint32(js, arr, (uint32_t)i, obj);
+    }
+    JS_SetPropertyStr(js, board, "mapPoints", arr);
+}
+
+static void sync_map_save(JSContext *js, JSValue board, JSAtom a_map_save)
+{
+    JSValue val = JS_GetProperty(js, board, a_map_save);
+    if (!JS_IsObject(val)) {
+        JS_FreeValue(js, val);
+        return;
+    }
+    JSValue lv = JS_GetPropertyStr(js, val, "length");
+    int32_t len = -1;
+    if (JS_IsNumber(lv)) JS_ToInt32(js, &len, lv);
+    JS_FreeValue(js, lv);
+    if (len >= 0) {
+        if (len > STORAGE_MAX_MAP_PTS) len = STORAGE_MAX_MAP_PTS;
+        saved_map_pt_t pts[STORAGE_MAX_MAP_PTS];
+        size_t count = 0;
+        for (int32_t i = 0; i < len; i++) {
+            JSValue item = JS_GetPropertyUint32(js, val, (uint32_t)i);
+            if (!JS_IsObject(item)) { JS_FreeValue(js, item); continue; }
+            JSValue bv = JS_GetPropertyStr(js, item, "bssid");
+            JSValue mv = JS_GetPropertyStr(js, item, "mode");
+            JSValue rv = JS_GetPropertyStr(js, item, "rssi");
+            JSValue xv = JS_GetPropertyStr(js, item, "x");
+            JSValue yv = JS_GetPropertyStr(js, item, "y");
+            JSValue tv = JS_GetPropertyStr(js, item, "ts");
+            const char *bstr = JS_ToCString(js, bv);
+            const char *mstr = JS_ToCString(js, mv);
+            int32_t rssi = -127;
+            double x = 0.0, y = 0.0;
+            uint32_t ts = 0;
+            bool ok = parse_map_bssid(bstr, pts[count].bssid) &&
+                      JS_IsNumber(rv) && JS_ToInt32(js, &rssi, rv) == 0 &&
+                      JS_IsNumber(xv) && JS_ToFloat64(js, &x, xv) == 0 &&
+                      JS_IsNumber(yv) && JS_ToFloat64(js, &y, yv) == 0;
+            if (ok) {
+                if (JS_IsNumber(tv)) JS_ToUint32(js, &ts, tv);
+                uint8_t mode = (mstr && strcmp(mstr, "geo") == 0) ? 1 : 0;
+                double scale = mode ? 1000000.0 : 1000.0;
+                pts[count].mode = mode;
+                pts[count].rssi = (int8_t)(rssi < -127 ? -127 : rssi > 0 ? 0 : rssi);
+                pts[count].x_e6 = (int32_t)llround(x * scale);
+                pts[count].y_e6 = (int32_t)llround(y * scale);
+                pts[count].ts = ts;
+                count++;
+            }
+            JS_FreeCString(js, bstr);
+            JS_FreeCString(js, mstr);
+            JS_FreeValue(js, bv);
+            JS_FreeValue(js, mv);
+            JS_FreeValue(js, rv);
+            JS_FreeValue(js, xv);
+            JS_FreeValue(js, yv);
+            JS_FreeValue(js, tv);
+            JS_FreeValue(js, item);
+        }
+        if (count > 0) (void)storage_save_map_pts(pts, count);
+        else storage_clear_map_pts();
+        JS_SetProperty(js, board, a_map_save, JS_NULL);
+    }
+    JS_FreeValue(js, val);
+}
+
 static position_t fix;
 static int64_t fix_time;
 static unsigned received, syncs;
@@ -111,6 +233,12 @@ static void receive_usb(int seconds)
                 printf("C5 clock %02d:%02d:%02d\n", h, m, s);
             } else if (!strncmp(line, "$GPGGA,", 7) || !strncmp(line, "$GNGGA,", 7)) {
                 fix_time = !overflow && position_parse(line, &fix) ? esp_timer_get_time() : 0;
+            } else if (!overflow && strcmp(line, "BLESCAN") == 0) {
+                ble_trigger_diag_scan(5);
+            } else if (!overflow && strcmp(line, "PCAP") == 0) {
+                capture_trigger_export();
+            } else if (!overflow && strcmp(line, "CAPTEST") == 0) {
+                capture_trigger_diag(3);
             }
             used = 0;
             overflow = false;
@@ -119,13 +247,13 @@ static void receive_usb(int seconds)
     }
 }
 
-static void publish_stats(JSContext *js, JSValue board, int64_t now)
+static void publish_stats(JSContext *js, JSValue board, int64_t now, bool ui_busy)
 {
     static int64_t next;
     static bool has_fix;
     const bool usb = usb_serial_jtag_is_connected();
     if (!usb || now - fix_time >= 5000000) fix_time = 0;
-    if (now < next && has_fix == (fix_time != 0)) return;
+    if ((ui_busy || now < next) && has_fix == (fix_time != 0)) return;
     next = now + 1000000;
     has_fix = fix_time != 0;
     esp_chip_info_t chip;
@@ -157,11 +285,21 @@ void app_main(void)
     if (!usb_serial_jtag_is_driver_installed()) ESP_ERROR_CHECK(usb_serial_jtag_driver_install(&usb));
     usb_serial_jtag_vfs_use_driver();
     setvbuf(stdout, NULL, _IONBF, 0);
-    if (nvs_flash_init() == ESP_OK && nvs_open("pocketjs", NVS_READWRITE, &preferences) == ESP_OK) {
+    preferences = storage_init();
+    if (preferences) {
         uint8_t saved;
+        uint16_t saved_dur;
         if (nvs_get_u8(preferences, "language", &saved) == ESP_OK && saved <= 1) language = saved;
         if (nvs_get_u8(preferences, "shortSwipe", &saved) == ESP_OK && saved <= 1) short_swipe = saved;
+        if (nvs_get_u8(preferences, "chanHop", &saved) == ESP_OK && saved <= 1) chan_hop = saved;
+        if (nvs_get_u16(preferences, "scanDur", &saved_dur) == ESP_OK && valid_scan_duration(saved_dur))
+            scan_duration = saved_dur;
+        if (nvs_get_u8(preferences, "fixCh", &saved) == ESP_OK && valid_fixed_channel(saved))
+            fixed_channel = saved;
     }
+    scanner_init();
+    ble_init();
+    capture_init();
 #ifdef POCKET_BENCH
     language = 1;
     short_swipe = 1;
@@ -201,6 +339,7 @@ void app_main(void)
     ESP_ERROR_CHECK(JS_IsObject(board) ? ESP_OK : ESP_ERR_INVALID_STATE);
     JSAtom a_pull = JS_NewAtom(js, "pull"), a_route = JS_NewAtom(js, "route"), a_parent = JS_NewAtom(js, "parent");
     JSAtom a_x = JS_NewAtom(js, "x"), a_y = JS_NewAtom(js, "y"), a_slide = JS_NewAtom(js, "slide");
+    JSAtom a_snap = JS_NewAtom(js, "snap");
     JSAtom a_pressed = JS_NewAtom(js, "pressed"), a_press_amt = JS_NewAtom(js, "pressAmt");
     JSAtom a_press_x = JS_NewAtom(js, "pressX"), a_press_y = JS_NewAtom(js, "pressY");
     JSAtom a_ripple_x = JS_NewAtom(js, "rippleX"), a_ripple_y = JS_NewAtom(js, "rippleY");
@@ -209,11 +348,23 @@ void app_main(void)
     JSAtom a_pulse = JS_NewAtom(js, "pulse"), a_paint = JS_NewAtom(js, "paint");
     JSAtom a_slot = JS_NewAtom(js, "slot"), a_minute = JS_NewAtom(js, "minute");
     JSAtom a_language = JS_NewAtom(js, "language"), a_short_swipe = JS_NewAtom(js, "shortSwipe");
+    JSAtom a_scan_dur = JS_NewAtom(js, "scanDuration"), a_chan_hop = JS_NewAtom(js, "chanHop");
+    JSAtom a_fixed_ch = JS_NewAtom(js, "fixedChannel");
+    JSAtom a_busy = JS_NewAtom(js, "busy");
+    JSAtom a_map_save = JS_NewAtom(js, "mapSave");
     JSAtom a_mv = JS_NewAtom(js, "mv"), a_second = JS_NewAtom(js, "second"), a_level = JS_NewAtom(js, "level");
     JS_SetProperty(js, board, a_language, JS_NewInt32(js, language));
     JS_SetProperty(js, board, a_short_swipe, JS_NewInt32(js, short_swipe));
+    JS_SetProperty(js, board, a_scan_dur, JS_NewInt32(js, scan_duration));
+    JS_SetProperty(js, board, a_chan_hop, JS_NewInt32(js, chan_hop));
+    JS_SetProperty(js, board, a_fixed_ch, JS_NewInt32(js, fixed_channel));
+    scanner_publish_initial(js, board);
+    ble_publish_initial(js, board);
+    network_restore(js, board);
+    ble_start();
+    publish_map_points(js, board);
     printf("C5 PocketJS booted bundle=%u\n", (unsigned)package.size);
-    unsigned last_report = 0;
+    unsigned last_report = 0, frames = 0, paints = 0, max_frame_us = 0;
     int last_mv = -999, last_minute = -999;
     int64_t next_frame = esp_timer_get_time();
     int busy_streak = 0;
@@ -221,8 +372,9 @@ void app_main(void)
         const int64_t start = esp_timer_get_time();
         unsigned ms = start / 1000;
         int seconds = start / 1000000;
+        bool ui_busy = read_atom(js, board, a_busy) > 0;
         receive_usb(seconds);
-        publish_stats(js, board, start);
+        publish_stats(js, board, start, ui_busy);
         int minute = clock_base < 0 ? -1 : ((clock_base + seconds) % 86400) / 60;
         int mv = ms - atomic_load(&last_sample) > 7000 ? -1 : atomic_load(&voltage);
         if (mv != last_mv) {
@@ -234,7 +386,12 @@ void app_main(void)
             last_minute = minute;
         }
         JS_SetProperty(js, board, a_second, JS_NewFloat64(js, start / 1000000.0));
-        network_update(js, board);
+        sync_map_save(js, board, a_map_save);
+        network_update(js, board, ui_busy);
+        scanner_update(js, board, scan_duration, chan_hop != 0, fixed_channel, ui_busy);
+        csi_update(js, board, ui_busy);
+        ble_update(js, board, ui_busy);
+        capture_update(js, board, ui_busy);
         int64_t t_tick0 = esp_timer_get_time();
         int32_t status = pocket_runtime_tick(runtime);
         int64_t tick_us = esp_timer_get_time() - t_tick0;
@@ -249,7 +406,8 @@ void app_main(void)
             .pull = read_atom(js, board, a_pull),
             .route = read_atom(js, board, a_route), .parent = read_atom(js, board, a_parent),
             .x = read_atom(js, board, a_x), .y = read_atom(js, board, a_y),
-            .slide = read_atom(js, board, a_slide), .pressed = read_atom(js, board, a_pressed),
+            .slide = read_atom(js, board, a_slide), .snap = read_atom(js, board, a_snap),
+            .pressed = read_atom(js, board, a_pressed),
             .press_amt = read_atom(js, board, a_press_amt),
             .press_x = read_atom(js, board, a_press_x),
             .press_y = read_atom(js, board, a_press_y),
@@ -261,14 +419,26 @@ void app_main(void)
             .boot_p = read_atom(js, board, a_boot_p),
             .pulse = read_atom(js, board, a_pulse),
         };
+        if (motion.snap > 0) JS_SetProperty(js, board, a_snap, JS_NewInt32(js, 0));
         JSValue batch = JS_GetProperty(js, board, a_paint);
         size_t bytes = 0;
         const uint16_t *commands = JS_IsObject(batch) ?
             (const uint16_t *)JS_GetArrayBuffer(js, &bytes, batch) : NULL;
+        if (commands) paints++;
         int64_t t_draw0 = esp_timer_get_time();
-        layers_present(read_atom(js, board, a_slot), motion, commands, bytes / sizeof(uint16_t));
+        layers_present(read_atom(js, board, a_slot), motion, commands, bytes / sizeof(uint16_t),
+                       ui_busy || read_atom(js, board, a_busy) > 0);
         int64_t draw_us = esp_timer_get_time() - t_draw0;
+        if (commands && usb_serial_jtag_is_connected()) {
+            printf("C5 paint route=%d tick=%lu draw=%lu words=%u h=%u\n",
+                   motion.route, (unsigned long)((tick_us + 500) / 1000),
+                   (unsigned long)((draw_us + 500) / 1000),
+                   (unsigned)commands[0], (unsigned)commands[2]);
+        }
         JS_FreeValue(js, batch);
+        uint32_t frame_us = (uint32_t)(esp_timer_get_time() - start);
+        frames++;
+        if (frame_us > max_frame_us) max_frame_us = frame_us;
         int new_time = read_atom(js, board, a_minute);
         if (new_time != minute && new_time >= 0 && new_time < 1440) {
             clock_base = (new_time * 60 + 86400 - seconds%86400)%86400;
@@ -290,14 +460,46 @@ void app_main(void)
                 ESP_ERROR_CHECK(nvs_commit(preferences));
 #endif
         }
+        int next_dur = read_atom(js, board, a_scan_dur);
+        if (valid_scan_duration(next_dur) && next_dur != scan_duration) {
+            scan_duration = (uint16_t)next_dur;
+#ifndef POCKET_BENCH
+            if (preferences && nvs_set_u16(preferences, "scanDur", scan_duration) == ESP_OK)
+                ESP_ERROR_CHECK(nvs_commit(preferences));
+#endif
+        }
+        int next_hop = read_atom(js, board, a_chan_hop);
+        if (next_hop >= 0 && next_hop <= 1 && next_hop != chan_hop) {
+            chan_hop = (uint8_t)next_hop;
+#ifndef POCKET_BENCH
+            if (preferences && nvs_set_u8(preferences, "chanHop", chan_hop) == ESP_OK)
+                ESP_ERROR_CHECK(nvs_commit(preferences));
+#endif
+        }
+        int next_ch = read_atom(js, board, a_fixed_ch);
+        if (valid_fixed_channel(next_ch) && next_ch != fixed_channel) {
+            fixed_channel = (uint8_t)next_ch;
+#ifndef POCKET_BENCH
+            if (preferences && nvs_set_u8(preferences, "fixCh", fixed_channel) == ESP_OK)
+                ESP_ERROR_CHECK(nvs_commit(preferences));
+#endif
+        }
         if (usb_serial_jtag_is_connected() && (!last_report || ms - last_report >= 5000)) {
-            char report[140];
+            char report[192];
+            unsigned secs = last_report ? (ms - last_report) : ms;
+            unsigned fps = secs ? (frames * 1000u + secs / 2u) / secs : frames;
             int length = snprintf(report, sizeof(report),
-                "C5 status ms=%u touch=%d mv=%d pct=%d lang=%u route=%d internal=%u psram=%u stack=%u\n",
-                ms, ready, mv, read_atom(js, board, a_level), language, motion.route, (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL),
-                (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM), (unsigned)uxTaskGetStackHighWaterMark(NULL));
+                "C5 status ms=%u touch=%d mv=%d pct=%d lang=%u route=%d fps=%u maxms=%u paints=%u internal=%u psram=%u stack=%u\n",
+                ms, ready, mv, read_atom(js, board, a_level), language, motion.route,
+                fps, (unsigned)((max_frame_us + 500) / 1000), paints,
+                (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL),
+                (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM),
+                (unsigned)uxTaskGetStackHighWaterMark(NULL));
             if (length > 0 && length < sizeof(report)) usb_serial_jtag_write_bytes(report, length, 0);
             last_report = ms;
+            frames = 0;
+            paints = 0;
+            max_frame_us = 0;
         }
 #ifdef POCKET_BENCH
         bench_frame(js, board, start, tick_us, last_touch_us, draw_us);

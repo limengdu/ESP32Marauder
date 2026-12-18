@@ -9,9 +9,11 @@ interface Stats {
 interface Preview {
   enter(id:string):void;
   leave():void;
-  tick(visible:boolean,held:boolean):ArrayBuffer | undefined;
-  tap(x:number,y:number):"back" | "home" | "network" | "clock" | {reconnect:string} | undefined;
-  back():void;
+  tick(visible:boolean,held:boolean,idle?:boolean):ArrayBuffer | undefined;
+  tap(x:number,y:number):"back" | "home" | "network" | "clock" | "pushNested" | "popNested" | {reconnect:string} | undefined;
+  pan(dx:number,dy:number):void;
+  back():string | undefined;
+  consumeReset():boolean;
   offset:number;
   readonly id:string;
   readonly limit:number;
@@ -19,4 +21,12 @@ interface Preview {
   readonly nested:boolean;
   readonly actions:{action:string,x:number,y:number,w:number,h:number}[];
 }
-export function preview(clock:{mv:number,language:number,minute:number,second:number,level:number,networkState:number,link:Link|null,stats:Stats|null},changeLanguage:()=>void):Preview;
+export function preview(clock:{
+  mv:number,language:number,minute:number,second:number,level:number,
+  networkState:number,networkAction?:number,link:Link|null,savedLinks?:Link[],savedSsids?:string[],stats:Stats|null,
+  mapPoints?:any[],mapSave?:any,
+  scanDuration:number,chanHop:number,fixedChannel?:number,scanCmd:number,scanTarget:string,scanChannel:number,scan:any,
+  csiCmd?:number,csiTarget?:string,csiSsid?:string,csiChannel?:number,csi?:any,
+  bleCmd?:number,bleTarget?:string,bleDuration?:number,bleActive?:number,ble?:any,
+  capCmd?:number,capMode?:number,capDuration?:number,capChannel?:number,capTarget?:string,capture?:any
+},changeLanguage:()=>void):Preview;
