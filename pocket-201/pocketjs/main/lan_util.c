@@ -112,6 +112,21 @@ static const lan_oui_t OUI_TABLE[] = {
     {{0xA4, 0x14, 0x37}, "Hikvision"},
     {{0x98, 0xE7, 0x43}, "Dell"},
     {{0x00, 0x50, 0xF2}, "Microsoft"},
+    {{0x4C, 0xBD, 0x8F}, "Hikvision"},
+    {{0xBC, 0xAD, 0x28}, "Hikvision"},
+    {{0x18, 0x68, 0xCB}, "Hikvision"},
+    {{0xA0, 0xBD, 0x1D}, "Dahua"},
+    {{0xE0, 0x50, 0x8B}, "Dahua"},
+    {{0x58, 0x10, 0x8C}, "EZVIZ"},
+    {{0x68, 0x6D, 0xBC}, "EZVIZ"},
+    {{0x2C, 0xAA, 0x8E}, "Wyze"},
+    {{0x7C, 0x78, 0xB2}, "Wyze"},
+    {{0x78, 0x11, 0xDC}, "Xiaomi"},
+    {{0x54, 0x48, 0xE6}, "Aqara"},
+    {{0x00, 0x40, 0x8C}, "Axis"},
+    {{0xAC, 0xCC, 0x8E}, "Axis"},
+    {{0x6C, 0xF1, 0x7E}, "Uniview"},
+    {{0x48, 0xEA, 0x63}, "Uniview"},
 };
 
 const char *lan_oui_vendor(const uint8_t mac[6])
@@ -128,6 +143,18 @@ const char *lan_oui_vendor(const uint8_t mac[6])
         }
     }
     return "";
+}
+
+bool lan_is_camera_vendor(const char *vendor)
+{
+    if (!vendor || !vendor[0]) return false;
+    return strcmp(vendor, "Hikvision") == 0 ||
+           strcmp(vendor, "Dahua") == 0 ||
+           strcmp(vendor, "Reolink") == 0 ||
+           strcmp(vendor, "EZVIZ") == 0 ||
+           strcmp(vendor, "Wyze") == 0 ||
+           strcmp(vendor, "Axis") == 0 ||
+           strcmp(vendor, "Uniview") == 0;
 }
 
 uint16_t lan_icmp_checksum(const uint8_t *data, size_t len)

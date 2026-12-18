@@ -3,8 +3,11 @@
 #include "capture.h"
 #include "csi.h"
 #include "detect.h"
+#include "detect_core.h"
 #include "scanner.h"
 #include "storage.h"
+#include "zigbee.h"
+#include "esp_heap_caps.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/portmacro.h"
@@ -24,12 +27,16 @@ enum {
     BLE_CMD_CLEAR = 3,
     BLE_CMD_TRACK = 4,
     BLE_CMD_TOGGLE_SELECT = 5,
+    BLE_CMD_SENTINEL = 6,
 };
 
 enum {
     BLE_MODE_IDLE = 0,
     BLE_MODE_SCAN = 1,
     BLE_MODE_TRACK = 4,
+    BLE_MODE_SENTINEL = 6,
+    BLE_MAX_TRACKERS = 16,
+    BLE_TRACKER_WIN_S = 15,
 };
 
 typedef struct {
@@ -44,9 +51,27 @@ typedef struct {
     char name[32];
 } ble_dev_t;
 
+typedef struct {
+    uint8_t addr[6];
+    uint32_t first_s;
+    uint32_t last_s;
+    uint32_t win_last_s;
+    uint16_t sightings;
+    uint8_t windows;
+    int8_t rssi;
+    int8_t max_rssi;
+    uint8_t follower;
+    uint8_t notified;
+    uint16_t mfg_id;
+    char name[32];
+} ble_tracker_t;
+
 static portMUX_TYPE ble_mux = portMUX_INITIALIZER_UNLOCKED;
 static ble_dev_t devs[STORAGE_MAX_BLE];
 static ble_dev_t snap_devs[STORAGE_MAX_BLE];
+static ble_tracker_t *trackers;
+static ble_tracker_t *snap_trackers;
+static uint8_t tracker_count;
 static uint8_t dev_count;
 
 static bool nimble_inited;
@@ -167,6 +192,51 @@ static void upsert_dev_locked(const uint8_t mac[6], uint8_t addr_type, int8_t rs
     if (tag_priority(adv->tag) > tag_priority(d->tag)) d->tag = adv->tag;
 }
 
+static void upsert_tracker_locked(const uint8_t mac[6], int8_t rssi, const ble_adv_info_t *adv, uint32_t now_s)
+{
+    if (!trackers || adv->tag != BLE_TAG_AIRTAG) return;
+    int idx = -1;
+    for (int i = 0; i < tracker_count; i++) {
+        if (memcmp(trackers[i].addr, mac, 6) == 0) {
+            idx = i;
+            break;
+        }
+    }
+    if (idx < 0) {
+        if (tracker_count < BLE_MAX_TRACKERS) {
+            idx = tracker_count++;
+        } else {
+            int oldest = 0;
+            for (int i = 1; i < BLE_MAX_TRACKERS; i++) {
+                if (!trackers[i].follower && trackers[i].last_s < trackers[oldest].last_s) oldest = i;
+            }
+            idx = oldest;
+        }
+        memset(&trackers[idx], 0, sizeof(trackers[idx]));
+        memcpy(trackers[idx].addr, mac, 6);
+        trackers[idx].first_s = now_s;
+        trackers[idx].last_s = now_s;
+        trackers[idx].win_last_s = now_s;
+        trackers[idx].windows = 1;
+        trackers[idx].rssi = rssi;
+        trackers[idx].max_rssi = rssi;
+    }
+    ble_tracker_t *t = &trackers[idx];
+    t->rssi = rssi;
+    if (rssi > t->max_rssi) t->max_rssi = rssi;
+    t->last_s = now_s;
+    if (t->sightings < UINT16_MAX) t->sightings++;
+    if (now_s >= t->win_last_s + BLE_TRACKER_WIN_S) {
+        t->win_last_s = now_s;
+        if (t->windows < UINT8_MAX) t->windows++;
+    }
+    if (adv->has_mfg && !t->mfg_id) t->mfg_id = adv->mfg_id;
+    if (adv->has_name) snprintf(t->name, sizeof(t->name), "%s", adv->name);
+    if (t->windows >= 3 && (now_s - t->first_s) >= 30u && t->max_rssi >= -82) {
+        t->follower = 1;
+    }
+}
+
 static int ble_gap_cb(struct ble_gap_event *event, void *arg)
 {
     (void)arg;
@@ -192,9 +262,13 @@ static int ble_gap_cb(struct ble_gap_event *event, void *arg)
                         if (adv.has_name && !devs[idx].name[0]) memcpy(devs[idx].name, adv.name, sizeof(devs[idx].name));
                     }
                 }
-            } else if (ble_mode == BLE_MODE_SCAN) {
+            } else if (ble_mode == BLE_MODE_SCAN || ble_mode == BLE_MODE_SENTINEL) {
                 if (scan_rx_frames < UINT32_MAX) scan_rx_frames++;
                 upsert_dev_locked(mac, d->addr.type, d->rssi, &adv);
+                if (ble_mode == BLE_MODE_SENTINEL) {
+                    const uint32_t now_s = (uint32_t)(esp_timer_get_time() / 1000000LL);
+                    upsert_tracker_locked(mac, d->rssi, &adv, now_s);
+                }
             }
         }
         portEXIT_CRITICAL(&ble_mux);
@@ -260,7 +334,7 @@ static bool begin_gap_disc(int64_t now_us)
         .window = 0x30,
         .filter_policy = 0,
         .limited = 0,
-        .passive = scan_active_mode ? 0 : 1,
+        .passive = (scan_active_mode && req_mode != BLE_MODE_SENTINEL) ? 0 : 1,
         .filter_duplicates = 0,
     };
     const int32_t dur_ms = BLE_HS_FOREVER;
@@ -275,6 +349,8 @@ static bool begin_gap_disc(int64_t now_us)
         target_rssi = -127;
         target_rssi_valid = false;
         target_frames = 0;
+    } else if (req_mode == BLE_MODE_SENTINEL) {
+        tracker_count = 0;
     }
     portEXIT_CRITICAL(&ble_mux);
 
@@ -294,7 +370,7 @@ static bool begin_gap_disc(int64_t now_us)
     }
 
     start_us = now_us;
-    end_us = (req_mode == BLE_MODE_TRACK) ? 0 : now_us + (int64_t)active_duration_s * 1000000LL;
+    end_us = (req_mode == BLE_MODE_TRACK || req_mode == BLE_MODE_SENTINEL) ? 0 : now_us + (int64_t)active_duration_s * 1000000LL;
     last_pub_us = now_us;
     printf("C5 BLE start mode=%u dur=%us active=%d type=%u\n",
            (unsigned)req_mode, (unsigned)active_duration_s, (int)(params.passive == 0), (unsigned)own_addr_type);
@@ -329,6 +405,8 @@ static void publish_snapshot(JSContext *js, JSValue board, int64_t now_us, bool 
     bool tvalid;
     uint32_t tframes;
     uint8_t alerts = 0;
+    uint8_t tcount = 0;
+    uint8_t followers = 0;
 
     portENTER_CRITICAL(&ble_mux);
     act = ble_active;
@@ -337,9 +415,16 @@ static void publish_snapshot(JSContext *js, JSValue board, int64_t now_us, bool 
     trssi = target_rssi;
     tvalid = target_rssi_valid;
     tframes = target_frames;
+    tcount = tracker_count;
     for (uint8_t i = 0; i < n; i++) {
         if (devs[i].tag == BLE_TAG_AIRTAG || devs[i].tag == BLE_TAG_FLIPPER || devs[i].tag == BLE_TAG_SKIMMER) {
             alerts++;
+        }
+    }
+    if (trackers && snap_trackers && tcount > 0) {
+        memcpy(snap_trackers, trackers, tcount * sizeof(ble_tracker_t));
+        for (uint8_t i = 0; i < tcount; i++) {
+            if (trackers[i].follower) followers++;
         }
     }
     if (include_devs && n > 0) memcpy(snap_devs, devs, n * sizeof(ble_dev_t));
@@ -367,6 +452,29 @@ static void publish_snapshot(JSContext *js, JSValue board, int64_t now_us, bool 
     JS_SetPropertyStr(js, snap, "targetRssi", tvalid ? JS_NewInt32(js, trssi) : JS_NULL);
     JS_SetPropertyStr(js, snap, "targetFrames", JS_NewUint32(js, tframes));
     JS_SetPropertyStr(js, snap, "error", JS_NewString(js, last_err));
+    JS_SetPropertyStr(js, snap, "sentinelActive", JS_NewBool(js, act && m == BLE_MODE_SENTINEL));
+    JS_SetPropertyStr(js, snap, "sentinelSec", JS_NewUint32(js, (act && m == BLE_MODE_SENTINEL) ? (uint32_t)((now_us - start_us) / 1000000LL) : 0u));
+    JS_SetPropertyStr(js, snap, "followerCount", JS_NewInt32(js, followers));
+
+    JSValue tr_arr = JS_NewArray(js);
+    if (snap_trackers) {
+        for (uint8_t i = 0; i < tcount; i++) {
+            const ble_tracker_t *tr = &snap_trackers[i];
+            char mac[18];
+            format_mac(tr->addr, mac);
+            JSValue to = JS_NewObject(js);
+            JS_SetPropertyStr(js, to, "addr", JS_NewString(js, mac));
+            JS_SetPropertyStr(js, to, "name", JS_NewString(js, tr->name[0] ? tr->name : ble_vendor_name(tr->mfg_id)));
+            JS_SetPropertyStr(js, to, "rssi", JS_NewInt32(js, tr->rssi));
+            JS_SetPropertyStr(js, to, "maxRssi", JS_NewInt32(js, tr->max_rssi));
+            JS_SetPropertyStr(js, to, "windows", JS_NewInt32(js, tr->windows));
+            JS_SetPropertyStr(js, to, "sightings", JS_NewUint32(js, tr->sightings));
+            JS_SetPropertyStr(js, to, "span", JS_NewUint32(js, tr->last_s >= tr->first_s ? tr->last_s - tr->first_s : 0u));
+            JS_SetPropertyStr(js, to, "follower", JS_NewBool(js, tr->follower != 0));
+            JS_SetPropertyUint32(js, tr_arr, i, to);
+        }
+    }
+    JS_SetPropertyStr(js, snap, "trackers", tr_arr);
 
     if (include_devs) {
         JSValue arr = JS_NewArray(js);
@@ -396,6 +504,12 @@ static void publish_snapshot(JSContext *js, JSValue board, int64_t now_us, bool 
 
 void ble_init(void)
 {
+    if (!trackers) {
+        trackers = heap_caps_calloc(BLE_MAX_TRACKERS, sizeof(ble_tracker_t), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    }
+    if (!snap_trackers) {
+        snap_trackers = heap_caps_calloc(BLE_MAX_TRACKERS, sizeof(ble_tracker_t), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    }
     saved_ble_t s_devs[STORAGE_MAX_BLE];
     size_t n = storage_load_ble(s_devs, STORAGE_MAX_BLE);
     portENTER_CRITICAL(&ble_mux);
@@ -490,6 +604,7 @@ void ble_update(JSContext *js, JSValue board, bool ui_busy)
             csi_stop();
             capture_stop();
             detect_stop();
+            zigbee_stop();
             last_err[0] = 0;
             active_duration_s = diag;
             req_mode = BLE_MODE_SCAN;
@@ -540,7 +655,7 @@ void ble_update(JSContext *js, JSValue board, bool ui_busy)
                 pub_devs = true;
             }
         }
-    } else if (cmd == BLE_CMD_SCAN || cmd == BLE_CMD_TRACK) {
+    } else if (cmd == BLE_CMD_SCAN || cmd == BLE_CMD_TRACK || cmd == BLE_CMD_SENTINEL) {
         bool valid = true;
         if (cmd == BLE_CMD_TRACK) {
             JSValue tv = JS_GetPropertyStr(js, board, "bleTarget");
@@ -555,9 +670,11 @@ void ble_update(JSContext *js, JSValue board, bool ui_busy)
             csi_stop();
             capture_stop();
             detect_stop();
+            zigbee_stop();
             last_err[0] = 0;
             active_duration_s = run_duration_s;
-            req_mode = (cmd == BLE_CMD_TRACK) ? BLE_MODE_TRACK : BLE_MODE_SCAN;
+            req_mode = (cmd == BLE_CMD_TRACK) ? BLE_MODE_TRACK
+                       : (cmd == BLE_CMD_SENTINEL) ? BLE_MODE_SENTINEL : BLE_MODE_SCAN;
             if (!ensure_nimble_started()) {
                 snprintf(last_err, sizeof(last_err), "init");
                 dirty = true;
@@ -606,6 +723,29 @@ void ble_update(JSContext *js, JSValue board, bool ui_busy)
         pub_devs = true;
     }
 
+    if (ble_active && ble_mode == BLE_MODE_SENTINEL && trackers) {
+        uint8_t notify_mac[6];
+        int8_t notify_rssi = -127;
+        char notify_name[32] = "";
+        bool should_notify = false;
+        portENTER_CRITICAL(&ble_mux);
+        for (int i = 0; i < tracker_count; i++) {
+            if (trackers[i].follower && !trackers[i].notified) {
+                trackers[i].notified = 1;
+                memcpy(notify_mac, trackers[i].addr, 6);
+                notify_rssi = trackers[i].rssi;
+                snprintf(notify_name, sizeof(notify_name), "%s",
+                         trackers[i].name[0] ? trackers[i].name : "Follower Tracker");
+                should_notify = true;
+                break;
+            }
+        }
+        portEXIT_CRITICAL(&ble_mux);
+        if (should_notify) {
+            detect_record_external_alert(DETECT_TRACKER, notify_mac, notify_rssi, 0, notify_name);
+        }
+    }
+
     if (ble_active && !ui_busy && (now_us - last_pub_us >= 500000LL)) {
         last_pub_us = now_us;
         publish_snapshot(js, board, now_us, false);
@@ -613,5 +753,31 @@ void ble_update(JSContext *js, JSValue board, bool ui_busy)
     } else if (dirty) {
         last_pub_us = now_us;
         publish_snapshot(js, board, now_us, pub_devs);
+    }
+}
+
+void ble_export_usb(void (*emit_line)(const char *line))
+{
+    if (!emit_line) return;
+    portENTER_CRITICAL(&ble_mux);
+    uint8_t n = dev_count;
+    if (n > 0) memcpy(snap_devs, devs, n * sizeof(ble_dev_t));
+    portEXIT_CRITICAL(&ble_mux);
+    char line[224];
+    for (uint8_t i = 0; i < n; i++) {
+        const ble_dev_t *d = &snap_devs[i];
+        char mac[18], safe_name[64];
+        format_mac(d->addr, mac);
+        size_t j = 0;
+        for (size_t k = 0; d->name[k] && j + 2 < sizeof(safe_name); k++) {
+            char c = d->name[k];
+            if (c == '"' || c == '\\') safe_name[j++] = '\\';
+            safe_name[j++] = ((unsigned char)c >= 0x20 && (unsigned char)c < 0x7f) ? c : ' ';
+        }
+        safe_name[j] = 0;
+        snprintf(line, sizeof(line),
+                 "C5SYNC BLE {\"addr\":\"%s\",\"name\":\"%s\",\"rssi\":%d,\"tag\":\"%s\",\"vendor\":\"%s\",\"frames\":%u}",
+                 mac, safe_name, (int)d->rssi, tag_key(d->tag), ble_vendor_name(d->mfg_id), (unsigned)d->frames);
+        emit_line(line);
     }
 }

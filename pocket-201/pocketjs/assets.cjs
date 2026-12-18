@@ -19,15 +19,16 @@ function cachedBrowser() {
 }
 const words = require('./app/labels.json');
 const captions = {...words,...require('./cards.json')};
-const keys = ['wifi','myWifi','channelControl','markedMonitor','clients','channel','detect','dual','map','motion','ble','capture','signal','lan','gps','console','device','network','clock','language'];
+const keys = ['wifi','myWifi','channelControl','markedMonitor','clients','channel','detect','dual','zigbee','map','motion','ble','capture','signal','lan','gps','console','device','network','clock','language'];
 const curve = [3306,3687,3741,3775,3793,3821,3884,3945,4008,4086,4177];
 const pocketTiles = [
   ['clients','purple','<circle cx="13" cy="12" r="4.5"/><path d="M5 29c0-4.4 3.6-8 8-8s8 3.6 8 8"/><circle cx="25" cy="14" r="3.5" opacity=".75"/><path d="M22 29c1.2-3.2 4-5.4 7-5.4 2.2 0 4 .9 5 2.4" opacity=".75"/>'],
   ['detect','orange','<path d="M18 3L5 8v10c0 8.5 5.6 13.5 13 15 7.4-1.5 13-6.5 13-15V8z" fill="currentColor" opacity=".2"/><path d="M18 3L5 8v10c0 8.5 5.6 13.5 13 15 7.4-1.5 13-6.5 13-15V8z"/><path d="M18 11v8" stroke-width="3.2"/><circle cx="18" cy="24" r="1.8" fill="currentColor" stroke="none"/>'],
   ['channel','aqua','<path d="M8 6v24M18 6v24M28 6v24" opacity=".45"/><circle cx="8" cy="13" r="3.5" fill="currentColor"/><circle cx="18" cy="23" r="3.5" fill="currentColor"/><circle cx="28" cy="11" r="3.5" fill="currentColor"/>'],
   ['myWifi','green','<path d="M4 13Q18 2 32 13M9 19q9-7 18 0M14 25q4-3 8 0" stroke-width="3.4"/><circle cx="18" cy="30" r="2.3" fill="currentColor" stroke="none"/><path d="M24 5l2.2 2.2L31 3" stroke-width="2.6"/>'],
+  ['zigbee','aqua','<polygon points="18,4 29,10.5 29,23.5 18,30 7,23.5 7,10.5" fill="currentColor" opacity=".18"/><polygon points="18,4 29,10.5 29,23.5 18,30 7,23.5 7,10.5"/><path d="M12 12h12l-12 10h12" stroke-width="2.4"/>'],
 ];
-const tileOrder = ['wifi','dual','clients','ble','map','signal','lan','capture','motion','detect','channel','myWifi','console','device'];
+const tileOrder = ['wifi','dual','clients','ble','map','signal','lan','capture','motion','detect','channel','zigbee','myWifi','console','device'];
 
 async function generate() {
   const browser = await cachedBrowser().launch();

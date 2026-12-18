@@ -36,6 +36,35 @@ const bars=rssi=>{
   return '<span class="bars '+tone+'">'+[0,1,2,3].map(i=>'<i'+(rssi>=-90+i*11?' class="on"':'')+'></i>').join("")+"</span>";
 };
 
+export function analyzeChannels(aps, curLink) {
+  const ch5List=[36,40,44,48,52,56,60,64,149,153,157,161,165];
+  const scoreFor=(ch, list, overlap)=>list.reduce((sum,ap)=>{
+    if(!ap || !ap.channel) return sum;
+    const d=Math.abs(ch-ap.channel);
+    const w=d===0?1:overlap?(d===1?0.6:d===2?0.3:0):0;
+    if(!w) return sum;
+    return sum + Math.max(8, 105 + (ap.rssi ?? -95)) * w;
+  }, 0);
+  const raw24=[];
+  for(let ch=1; ch<=13; ch++) raw24.push({ ch, score: scoreFor(ch, aps||[], true) });
+  const raw5=ch5List.map(ch=>({ ch, score: scoreFor(ch, aps||[], false) }));
+  const max24=Math.max(120, ...raw24.map(b=>b.score));
+  const max5=Math.max(120, ...raw5.map(b=>b.score));
+  const toTier=(s, norm)=>norm>=0.65 || s>=180?"busy":norm>=0.3 || s>=75?"mod":"clean";
+  const bars24=raw24.map(b=>{ const load=Math.min(1,b.score/max24); return { ch:b.ch, load, score:b.score, tier:toTier(b.score,load) }; });
+  const bars5=raw5.map(b=>{ const load=Math.min(1,b.score/max5); return { ch:b.ch, load, score:b.score, tier:toTier(b.score,load) }; });
+  const nonOverlap=bars24.filter(b=>b.ch===1 || b.ch===6 || b.ch===11);
+  const best24=nonOverlap.slice().sort((a,b)=>a.score-b.score)[0]?.ch ?? 1;
+  const nonDfs=bars5.filter(b=>b.ch<=48 || b.ch>=149);
+  const best5=(nonDfs.length?nonDfs:bars5).slice().sort((a,b)=>a.score-b.score)[0]?.ch ?? 149;
+  let curEval=null;
+  if(curLink?.channel) {
+    const m=(curLink.channel>14?bars5:bars24).find(b=>b.ch===curLink.channel);
+    if(m) curEval={ ch:m.ch, tier:m.tier };
+  }
+  return { best24, best5, curEval, bars24, bars5 };
+}
+
 export function preview(board,changeLanguage) {
   const canvas=menuCanvas();
   const t=id=>captions[id]?.[board.language]??id;
@@ -52,8 +81,9 @@ export function preview(board,changeLanguage) {
   let bleSnap=null, bleVersion=-1, bleDevs=[], bleFilter="", bleSort="strongest", bleSearch="", bleActiveAddr="";
   let bleCap=Infinity, blePending=0, bleTrackChart=[], lastBleElapsed=-1;
   let capSnap=null, capVersion=-1, capPending=false, capMode=0, capDuration=30, capTargetBssid="", capTargetLabel="", capTargetChannel=0, capPkts=[], capActivePkt=null, capModePicked=false;
-  let lanSnap=null, lanVersion=-1, lanPendingMode="", lanHosts=[], lanActiveIp="";
+  let lanSnap=null, lanVersion=-1, lanPendingMode="", lanHosts=[], lanActiveIp="", lanTab="hosts";
   let detectSnap=null, detectVersion=-1, detectPending=false, detectEvents=[];
+  let zbSnap=null, zbVersion=-1, zbPending=false;
   let sigTab="wifi", sigMode="current", sigTargetId="", sigTargetName="", sigTargetChannel=1, sigChart=[], sigTracking=false, sigLastElapsed=-1, sigCap=Infinity;
   let clientsTab="sta", clientsTargetBssid="", channelTab="lock", activeStation=null, stationListRows=[], probeFilter="all", activeProbe=null, probeListRows=[];
   let consoleTab="events", serialLines=[], activeConsoleEntry=null, lastDetectEvCount=0;
@@ -242,6 +272,17 @@ export function preview(board,changeLanguage) {
         event("evPingDone", tgt+rtt, "lan");
       }
       if(route==="lan" || route==="lanHostDetail") dirty=true;
+    }
+    const nextZb=board.zb||null;
+    const nextZbVersion=nextZb?.version??-1;
+    if(nextZbVersion!==zbVersion || nextZb!==zbSnap) {
+      const wasZb=Boolean(zbSnap?.active);
+      zbSnap=nextZb;
+      zbVersion=nextZbVersion;
+      zbPending=false;
+      if(!wasZb && zbSnap?.active) event("zbScan", "", "sys");
+      else if(wasZb && !zbSnap?.active) event("zbPans", (zbSnap?.pans?.length??0)+" PAN", "sys");
+      if(route==="zigbee") dirty=true;
     }
     const nextDet=board.detect||null;
     const nextDetVersion=nextDet?.version??-1;
@@ -486,7 +527,7 @@ export function preview(board,changeLanguage) {
     }
   }
   function stopLan() {
-    if(lanSnap?.scanning || lanSnap?.pingActive || lanPendingMode!=="") {
+    if(lanSnap?.scanning || lanSnap?.pingActive || lanSnap?.health?.active || lanSnap?.auditActive || lanPendingMode!=="") {
       lanPendingMode="";
       board.lanCmd=2;
     }
@@ -495,6 +536,12 @@ export function preview(board,changeLanguage) {
     if(detectSnap?.active || detectPending) {
       detectPending=false;
       board.detectCmd=2;
+    }
+  }
+  function stopZb() {
+    if(zbSnap?.active || zbPending) {
+      zbPending=false;
+      board.zbCmd=2;
     }
   }
   function resolveSigTarget() {
@@ -1213,6 +1260,7 @@ export function preview(board,changeLanguage) {
     if(route==="ble" || route==="bleTrack") stopBle();
     if(route==="lan" || route==="lanHostDetail") stopLan();
     if(route==="detect") stopDetect();
+    if(route==="zigbee") stopZb();
     if(route==="signal" || route==="signalTargets") stopSigTrack();
   }
   function go(id) {
@@ -1419,7 +1467,7 @@ export function preview(board,changeLanguage) {
     }
     if(action.startsWith("channelTab:")) {
       const next=action.slice(11);
-      if(next!==channelTab && (next==="lock" || next==="traffic")) {
+      if(next!==channelTab && (next==="lock" || next==="traffic" || next==="radar")) {
         if(isScanning(6)) { pendingMode=0; board.scanCmd=2; }
         channelTab=next;
         if(next==="lock") chCap=6;
@@ -1427,6 +1475,21 @@ export function preview(board,changeLanguage) {
         resetTop=true;
       }
     }
+    if(action.startsWith("radarLockBest:")) {
+      const ch=Number(action.slice(14));
+      if(ch>0) {
+        board.fixedChannel=ch;
+        board.chanHop=0;
+        channelTab="lock";
+        chBand=ch>14?"5G":"2.4G";
+        chCap=6;
+        top=0;
+        resetTop=true;
+      }
+    }
+    if(action==="zbStart") { zbPending=true; board.zbCmd=1; }
+    if(action==="zbStop") stopZb();
+    if(action==="zbClear") { zbPending=false; board.zbCmd=3; }
     if(action==="startChRaw") {
       pendingMode=6;
       pktChart=[];
@@ -1471,6 +1534,25 @@ export function preview(board,changeLanguage) {
       lanPendingMode="scan";
       lanCap=6;
       board.lanCmd=1;
+    }
+    if(action.startsWith("lanTab:")) {
+      const next=action.slice(7);
+      if(next!==lanTab && (next==="hosts" || next==="health" || next==="audit")) {
+        if(lanSnap?.scanning || lanSnap?.pingActive || lanSnap?.health?.active || lanSnap?.auditActive) stopLan();
+        lanTab=next;
+        lanCap=6;
+        top=0;
+        resetTop=true;
+      }
+    }
+    if(action==="lanHealthStart") {
+      lanPendingMode="health";
+      board.lanCmd=5;
+    }
+    if(action==="lanAuditStart") {
+      lanPendingMode="audit";
+      lanCap=6;
+      board.lanCmd=6;
     }
     if(action==="lanStop") stopLan();
     if(action.startsWith("lanHost:")) {
@@ -1745,9 +1827,28 @@ export function preview(board,changeLanguage) {
       if(picked) { stopCapture(); capTargetBssid=picked.bssid; capTargetLabel=""; capTargetChannel=0; return "popNested"; }
     }
     if(action==="bleStart") startBleScan();
+    if(action==="bleSentinelStart") { blePending=6; board.bleCmd=6; }
     if(action==="bleStop") stopBle();
     if(action==="bleStartTrack") startBleTrack(currentBleDev());
-    if(action.startsWith("bleFilter:")) { bleFilter=action.slice(10); bleCap=Infinity; top=0; resetTop=true; }
+    if(action.startsWith("sentinelTrack:")) {
+      const addr=action.slice(14);
+      if(addr) {
+        stopBle();
+        bleActiveAddr=addr;
+        if(!bleDevs.some(d=>d.addr===addr)) {
+          const tr=(bleSnap?.trackers||[]).find(x=>x.addr===addr);
+          if(tr) bleDevs.push({ addr:tr.addr, addrType:1, name:tr.name||"", rssi:tr.rssi, tag:"airtag", vendor:"", mfgId:0, svcUuid:0, selected:false, frames:tr.sightings||1 });
+        }
+        go("bleTrack");
+        startBleTrack({ addr });
+        return "pushNested";
+      }
+    }
+    if(action.startsWith("bleFilter:")) {
+      const next=action.slice(10);
+      if(bleSnap?.sentinelActive && next!=="sentinel") stopBle();
+      bleFilter=next; bleCap=Infinity; top=0; resetTop=true;
+    }
     if(action==="cycleBleDur") {
       const idx=durations.indexOf(board.bleDuration||15);
       board.bleDuration=durations[(idx+1)%durations.length];
@@ -1790,6 +1891,7 @@ export function preview(board,changeLanguage) {
       lanCap=(id==="lan" && lanHosts.length>6)?6:Infinity;
       consoleCap=(id==="console")?8:Infinity;
       if(id==="console") consoleTab="events";
+      if(id==="lan") lanTab="hosts";
       sigCap=(id==="signalTargets")?6:Infinity;
       if(id==="map") { mapZoomDelta=0; mapCenter=null; mapMarker=mapMode==="example"?5:-1; }
       go(id);
@@ -1909,13 +2011,20 @@ export function preview(board,changeLanguage) {
         const scanning=Boolean(lanSnap?.scanning || lanPendingMode==="scan");
         const list=scanning?lanHosts.slice(0,2):(lanHosts.length>lanCap?lanHosts.slice(0,lanCap):lanHosts);
         canvas.layoutLan({
-          title:t("lan"), current, statusLbl:stateLabel(),
+          title:t("lan"), tab:lanTab, current, statusLbl:stateLabel(),
           scanning,
           probed:lanSnap?.probed??0,
           total:lanSnap?.total??0,
           progress:lanSnap?.progress??0,
           hostCount:lanSnap?.hostCount??lanHosts.length,
-          hosts:list, t
+          hosts:list,
+          health:lanSnap?.health||null,
+          auditActive:Boolean(lanSnap?.auditActive || lanPendingMode==="audit"),
+          auditDone:Boolean(lanSnap?.auditDone),
+          auditProbed:lanSnap?.auditProbed??0,
+          auditTotal:lanSnap?.auditTotal??0,
+          suspectCount:lanSnap?.suspectCount??0,
+          t
         });
         dirty=false;
         return canvas.buffer;
@@ -1983,6 +2092,36 @@ export function preview(board,changeLanguage) {
         const channels=allCh.length>chCap?allCh.slice(0,chCap):allCh;
         canvas.layoutChannelLock({
           title:t("channel"), curCh, fixCh, chanHop:!!board.chanHop, band:chBand, channels, t
+        });
+        dirty=false;
+        return canvas.buffer;
+      }
+      if(route==="channel" && channelTab==="radar" && !editor) {
+        const res=analyzeChannels(scannedAps, current);
+        canvas.layoutChannelRadar({
+          title:t("channel"), ...res, hasAps:scannedAps.length>0, t
+        });
+        dirty=false;
+        return canvas.buffer;
+      }
+      if(route==="zigbee" && !editor) {
+        const z=zbSnap||{};
+        const active=Boolean(z.active || zbPending);
+        const chans=z.channels||[];
+        const pans=z.pans||[];
+        let overlapCh=0;
+        const wifi24=current && current.channel>=1 && current.channel<=13 ? current.channel
+          : (scannedAps.filter(a=>a.channel>=1 && a.channel<=13).sort((a,b)=>b.rssi-a.rssi)[0]?.channel || 0);
+        if(wifi24) {
+          const zMid=11+(wifi24-1)*1.0;
+          const hit=pans.some(p=>Math.abs(p.ch-zMid)<=2) || chans.some(c=>(c.frames>0 || c.pans>0) && Math.abs(c.ch-zMid)<=2);
+          if(hit) overlapCh=wifi24;
+        }
+        canvas.layoutZigbee({
+          title:t("zigbee"), active,
+          ch:z.ch||11, progress:z.progress??0, left:z.left??0,
+          totalFrames:z.totalFrames??0, probes:z.probes??0, err:z.err||"",
+          channels:chans, pans, overlapCh, t
         });
         dirty=false;
         return canvas.buffer;
@@ -2124,7 +2263,7 @@ export function preview(board,changeLanguage) {
         const dur=(scanning && bleSnap?.active && bleSnap.duration)?bleSnap.duration:(board.bleDuration||15);
         const el=(scanning && bleSnap?.active && bleSnap.mode===1)?(bleSnap.elapsed||0):0;
         const left=Math.max(0,dur-el);
-        const all=scanning || !bleDevs.length ? [] : filterBleDevs();
+        const all=scanning || bleFilter==="sentinel" || !bleDevs.length ? [] : filterBleDevs();
         const rows=all.length>bleCap?all.slice(0,bleCap):all;
         canvas.layoutBle({
           scanning, dur, left,
@@ -2134,7 +2273,12 @@ export function preview(board,changeLanguage) {
           alertCount:bleSnap?.alertCount??0,
           err:bleSnap?.error||"",
           hasDevs:bleDevs.length>0,
-          rows, filter:bleFilter, search:bleSearch, t,
+          rows, filter:bleFilter, search:bleSearch,
+          sentinelActive:Boolean(bleSnap?.sentinelActive || blePending===6),
+          sentinelSec:bleSnap?.sentinelSec??0,
+          followerCount:bleSnap?.followerCount??0,
+          trackers:bleSnap?.trackers||[],
+          t,
           primaryAction:bleSearch?"clearSearch":bleFilter && !all.length?"bleFilter:":"bleStart",
           primaryLabel:bleSearch?t("clearSearch"):bleFilter && !all.length?t("showAll"):t("bleScan")
         });

@@ -1,4 +1,4 @@
-import { preview } from "./preview.js";
+import { analyzeChannels, preview } from "./preview.js";
 import assert from "node:assert/strict";
 import { createSpring, estimate, pageTarget, panelCommit, panelHandle, rubberBand } from "./controls.ts";
 import { curve, keymap, tiles, words } from "./catalog.ts";
@@ -95,7 +95,7 @@ for (const language of [0,1]) {
     const y=hit.y<296?hit.y:hit.y-296+48-ui.offset;
     return ui.tap(hit.x+hit.w/2,y+hit.h/2);
   }
-  assert.equal(tiles.length,14);
+  assert.equal(tiles.length,15);
   assert.ok(!tiles.some(t=>t.key==="gps"));
   assert.equal(tiles[0].key,"wifi");
   assert.equal(words.wifi[0],"Wi-Fi Scan");
@@ -104,10 +104,10 @@ for (const language of [0,1]) {
     draw();
     if(tile.key!=="wifi" && tile.key!=="dual" && tile.key!=="clients") assert.ok(!actions().some(a=>/^(detail|start|beacon|cell|record)/.test(a)));
     if(tile.key==="capture") assert.ok(actions().includes("capStart") && actions().includes("capMode:0") && actions().includes("go:captureOptions"));
-    if(tile.key==="ble") assert.deepEqual(actions(),["bleStart","go:bleOptions"]);
+    if(tile.key==="ble") assert.deepEqual(actions(),["bleFilter:","bleFilter:named","bleFilter:alerts","bleFilter:sentinel","bleStart","go:bleOptions"]);
     if(tile.key==="motion") assert.ok(actions().includes("csiMode:passive") && actions().includes("csiMode:selftest") && actions().includes("go:motionTargets"));
     if(tile.key==="clients") assert.ok(actions().includes("clientsTab:sta") && actions().includes("clientsTab:probe") && actions().includes("startClientsSta"));
-    if(tile.key==="channel") assert.ok(actions().includes("channelTab:lock") && actions().includes("channelTab:traffic") && actions().includes("toggleHop"));
+    if(tile.key==="channel") assert.ok(actions().includes("channelTab:lock") && actions().includes("channelTab:traffic") && actions().includes("channelTab:radar") && actions().includes("toggleHop"));
     if(tile.key==="detect") assert.ok(actions().includes("go:ble") && actions().includes("goCapEvents"));
     if(["lan","signal"].includes(tile.key)) assert.equal(tap("network"),"network");
     if(tile.key==="map") assert.ok(actions().includes("mapTap") && actions().includes("go:plot"));
@@ -338,7 +338,7 @@ for (const language of [0,1]) {
   assert.equal(board.csiCmd,3);
   board.csiCmd=0;
   ui.enter("ble");draw();
-  assert.deepEqual(actions(),["bleStart","go:bleOptions"]);
+  assert.deepEqual(actions(),["bleFilter:","bleFilter:named","bleFilter:alerts","bleFilter:sentinel","bleStart","go:bleOptions"]);
   assert.equal(tap("go:bleOptions"),"pushNested");draw();
   assert.equal(ui.id,"bleOptions");
   tap("cycleBleDur");
@@ -1339,6 +1339,124 @@ assert.equal(spCoarse.active, false);
   assert.ok(eUi.tick(true, false, true) instanceof ArrayBuffer);
   assert.ok(!eUi.actions.some(a => a.action === "clearSerial"));
   eUi.leave();
+}
+
+// New feature suite: Zigbee 15.4 scanner, Channel congestion radar, LAN Health & Room Audit, and BLE Sentinel.
+{
+  const fBoard: any = {
+    mv: 4120, language: 1, minute: 620, second: 30, level: 96,
+    networkState: 2, networkAction: 0,
+    link: { name: "HomeNet", band: "2.4G", channel: 6, rssi: -45, ip: "192.168.1.50", gateway: "192.168.1.1", mask: "255.255.255.0" },
+    stats: null, scanDuration: 15, chanHop: 1, fixedChannel: 6, scanCmd: 0, scanTarget: "", scanChannel: 0,
+    scan: {
+      version: 1, active: false, mode: 0, elapsed: 0, progress: 0, duration: 15, channel: 6, apCount: 3,
+      pps: 0, peakPps: 0, totalPkts: 0, mgmtPkts: 0, ctrlPkts: 0, dataPkts: 0, targetPkts: 0,
+      aps: [
+        { bssid: "10:00:00:00:00:01", ssid: "Busy1", channel: 6, band: "2.4G", rssi: -38, auth: "WPA2", selected: false, frames: 20, stations: 1 },
+        { bssid: "10:00:00:00:00:02", ssid: "Busy2", channel: 6, band: "2.4G", rssi: -42, auth: "WPA2", selected: false, frames: 18, stations: 1 },
+        { bssid: "10:00:00:00:00:03", ssid: "Quiet5", channel: 36, band: "5G", rssi: -55, auth: "WPA2", selected: false, frames: 10, stations: 0 },
+      ],
+      stations: [], probes: [],
+    },
+    zbCmd: 0,
+    zb: {
+      version: 1, active: false, ch: 17, progress: 0, left: 0, totalFrames: 12, err: "",
+      channels: Array.from({ length: 16 }, (_, i) => ({ ch: 11 + i, ed: -92, peak: -68, frames: i === 6 ? 12 : 0, beacons: 2, pans: i === 6 ? 1 : 0 })),
+      pans: [{ pan: "0x1A2B", ch: 17, rssi: -60, lqi: 180, frames: 12, beacons: 2, kind: "Zigbee" }],
+    },
+    lanCmd: 0, lanTarget: "",
+    lan: {
+      version: 1, scanning: false, probed: 0, total: 0, progress: 0, hostCount: 2,
+      pingActive: false, pingTarget: "", pingSent: 0, pingRecv: 0, pingDone: false, pingErr: "",
+      health: { active: false, done: true, sent: 20, recv: 20, loss: 0, avgMs: 4, jitterMs: 1, minMs: 2, maxMs: 8, dnsState: 2, dnsMs: 18, rtts: [3, 4, 5, 4] },
+      auditActive: false, auditDone: true, auditProbed: 1, auditTotal: 1, suspectCount: 1,
+      hosts: [
+        { ip: "192.168.1.99", mac: "C0:56:E3:11:22:33", vendor: "Hikvision", self: false, gw: false, rtt: 5, ports: 3, risk: 2 },
+        { ip: "192.168.1.1", mac: "30:C5:99:00:00:01", vendor: "TP-Link", self: false, gw: true, rtt: 2, ports: 0, risk: 0 },
+      ],
+    },
+    bleCmd: 0, bleTarget: "", bleDuration: 15, bleActive: 1,
+    ble: {
+      version: 1, active: false, mode: 0, elapsed: 0, duration: 15, progress: 0, count: 0, alertCount: 0, error: "",
+      sentinelActive: false, sentinelSec: 0, followerCount: 1,
+      trackers: [{ addr: "AA:BB:CC:11:22:33", name: "Apple", rssi: -58, maxRssi: -52, windows: 4, sightings: 12, span: 48, follower: true }],
+      devices: [],
+    },
+  };
+
+  // Channel analyzer unit test: CH 6 is busiest, so best24 should recommend CH 1 or CH 11 (not 6).
+  const chAnalysis = analyzeChannels(fBoard.scan.aps, fBoard.link);
+  assert.ok(chAnalysis.best24 === 1 || chAnalysis.best24 === 11);
+  assert.equal(chAnalysis.curEval?.ch, 6);
+  assert.equal(chAnalysis.curEval?.tier, "busy");
+
+  const fUi = preview(fBoard, () => {});
+  const fTap = (action: string) => {
+    const h = fUi.actions.find(item => item.action === action);
+    assert.ok(h, "missing " + action);
+    return fUi.tap(h.x + h.w / 2, h.y + h.h / 2);
+  };
+
+  // Channel Radar UI + Lock recommended channel
+  fUi.enter("channel");
+  assert.ok(fUi.tick(true, false) instanceof ArrayBuffer);
+  fTap("channelTab:radar");
+  assert.ok(fUi.tick(true, false) instanceof ArrayBuffer);
+  fTap("radarLockBest:" + chAnalysis.best24);
+  assert.equal(fBoard.fixedChannel, chAnalysis.best24);
+  assert.equal(fBoard.chanHop, 0);
+  fUi.leave();
+
+  // Zigbee UI flow
+  fUi.enter("zigbee");
+  assert.ok(fUi.tick(true, false) instanceof ArrayBuffer);
+  assert.ok(fUi.actions.some(a => a.action === "zbStart") && fUi.actions.some(a => a.action === "zbClear"));
+  fTap("zbStart");
+  assert.equal(fBoard.zbCmd, 1);
+  fBoard.zbCmd = 0;
+  fBoard.zb = { ...fBoard.zb, version: 2, active: true, ch: 15, progress: 0.4, left: 7 };
+  assert.ok(fUi.tick(true, false) instanceof ArrayBuffer);
+  fTap("zbStop");
+  assert.equal(fBoard.zbCmd, 2);
+  fBoard.zbCmd = 0;
+  fBoard.zb = {
+    version: 3, active: false, ch: 26, progress: 0, left: 0, totalFrames: 0, probes: 16, err: "",
+    channels: [{ ch: 13, ed: -52, peak: -52, frames: 0, beacons: 0, pans: 0 }],
+    pans: [],
+  };
+  assert.ok(fUi.tick(true, false) instanceof ArrayBuffer);
+  assert.ok(fUi.actions.some(a => a.action === "zbClear"));
+  fUi.leave();
+
+  // LAN Health & Room Audit UI flow
+  fUi.enter("lan");
+  assert.ok(fUi.tick(true, false) instanceof ArrayBuffer);
+  fTap("lanTab:health");
+  assert.ok(fUi.tick(true, false) instanceof ArrayBuffer);
+  assert.ok(fUi.limit > 0);
+  fTap("lanHealthStart");
+  assert.equal(fBoard.lanCmd, 5);
+  fBoard.lanCmd = 0;
+  fTap("lanTab:audit");
+  assert.ok(fUi.tick(true, false) instanceof ArrayBuffer);
+  fTap("lanAuditStart");
+  assert.equal(fBoard.lanCmd, 6);
+  fBoard.lanCmd = 0;
+  fUi.leave();
+
+  // BLE Sentinel Guard tab + direct jump to bleTrack
+  fUi.enter("ble");
+  assert.ok(fUi.tick(true, false) instanceof ArrayBuffer);
+  fTap("bleFilter:sentinel");
+  assert.ok(fUi.tick(true, false) instanceof ArrayBuffer);
+  fTap("bleSentinelStart");
+  assert.equal(fBoard.bleCmd, 6);
+  fBoard.bleCmd = 0;
+  assert.equal(fTap("sentinelTrack:AA:BB:CC:11:22:33"), "pushNested");
+  assert.equal(fUi.id, "bleTrack");
+  assert.equal(fBoard.bleCmd, 4);
+  assert.equal(fBoard.bleTarget, "AA:BB:CC:11:22:33");
+  fUi.leave();
 }
 
 console.log("Controls and device data tests passed");

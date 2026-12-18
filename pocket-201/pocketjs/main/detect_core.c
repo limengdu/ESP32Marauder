@@ -16,6 +16,7 @@ const char *detect_kind_key(uint8_t kind)
     case DETECT_SAE: return "sae";
     case DETECT_PINE: return "pine";
     case DETECT_REMOTEID: return "remoteId";
+    case DETECT_TRACKER: return "tracker";
     default: return "";
     }
 }

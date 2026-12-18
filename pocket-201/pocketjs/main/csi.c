@@ -5,6 +5,7 @@
 #include "detect.h"
 #include "network.h"
 #include "scanner.h"
+#include "zigbee.h"
 #include "esp_heap_caps.h"
 #include "esp_timer.h"
 #include "esp_wifi.h"
@@ -312,6 +313,7 @@ static void start_session(JSContext *js, JSValue board, int32_t cmd, int64_t now
     ble_stop();
     capture_stop();
     detect_stop();
+    zigbee_stop();
 
     char req_target[32] = "";
     char req_ssid[33] = "";

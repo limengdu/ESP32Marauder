@@ -101,6 +101,8 @@ export function setupSignalMap({ translate: t, exportCsv, scan, stop }) {
     const visible = currentPoints();
     byId('count').textContent = t('mapCount', { count: visible.length });
     byId('export').disabled = byId('clear').disabled = !visible.length;
+    const pngBtn = byId('export-png');
+    if (pngBtn) pngBtn.disabled = !example && !visible.length;
     byId('details').hidden = example || !visible.length;
     byId('tools').hidden = byId('history').hidden = example;
     byId('view-live').setAttribute('aria-pressed', String(!example));
@@ -251,6 +253,42 @@ export function setupSignalMap({ translate: t, exportCsv, scan, stop }) {
     exportCsv('xiao-signal-map', [['Time (UTC)', 'Radio', 'Address', 'Name', 'Channel', 'RSSI (dBm)', 'Coordinate system', ...axes, 'Source', 'Accuracy (m)'],
       ...rows.map((p) => [p.time, p.radio, p.address, p.name, p.channel, p.rssi, p.system, p.x, p.y, p.source, p.accuracy])]);
   });
+  byId('export-png')?.addEventListener('click', () => {
+    const stage = byId('plot')?.querySelector('.signal-plot-stage');
+    const heat = stage?.querySelector('canvas');
+    const svgEl = stage?.querySelector('svg');
+    if (!stage || !svgEl) return;
+    const rect = stage.getBoundingClientRect();
+    const w = Math.max(480, Math.round(rect.width * 2));
+    const h = Math.max(300, Math.round(rect.height * 2));
+    const padTop = 56;
+    const out = document.createElement('canvas');
+    out.width = w;
+    out.height = h + padTop;
+    const ctx = out.getContext('2d');
+    ctx.fillStyle = '#f8faf6';
+    ctx.fillRect(0, 0, out.width, out.height);
+    const titleEl = byId('plot')?.querySelector('.signal-plot-head strong');
+    ctx.fillStyle = '#1b3124';
+    ctx.font = 'bold 22px sans-serif';
+    ctx.fillText(titleEl?.textContent || 'XIAO Signal Map', 20, 36);
+    if (heat) ctx.drawImage(heat, 0, padTop, w, h);
+    const clone = svgEl.cloneNode(true);
+    clone.querySelectorAll('.field-cursor').forEach((n) => n.remove());
+    const xml = new XMLSerializer().serializeToString(clone);
+    const img = new Image();
+    img.onload = () => {
+      ctx.drawImage(img, 0, padTop, w, h);
+      const url = out.toDataURL('image/png');
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `xiao-signal-map-${new Date().toISOString().slice(0, 10)}.png`;
+      document.body.append(a);
+      a.click();
+      a.remove();
+    };
+    img.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(xml)}`;
+  });
   byId('clear').addEventListener('click', () => {
     if (!window.confirm(t('mapConfirmClear', { target: target.value }))) return;
     for (const [key, p] of points) {
@@ -279,6 +317,56 @@ export function setupSignalMap({ translate: t, exportCsv, scan, stop }) {
       live.wifi.clear(); live.ble.clear(); lastReading = null;
       finish();
       optionsDirty = true;
+    },
+    importHandheldPoints(items) {
+      if (!Array.isArray(items) || !items.length) return 0;
+      let added = 0;
+      let firstTarget = '';
+      let firstSys = '';
+      const baseMs = Date.now() - 60000;
+      items.forEach((it, idx) => {
+        const address = String(it?.bssid || '').toLowerCase();
+        const sys = it?.mode === 'geo' ? 'geo' : 'indoor';
+        const rssi = Number(it?.rssi);
+        const xVal = Number(it?.x);
+        const yVal = Number(it?.y);
+        if (!ADDRESS.test(address) || !validSignal('wifi', rssi) || !validPosition(sys, xVal, yVal)) return;
+        const time = new Date(baseMs + (Number(it?.ts) || idx) * 1000).toISOString();
+        const point = {
+          radio: 'wifi',
+          address,
+          name: String(it?.ssid || ''),
+          channel: Number(it?.channel) || 0,
+          rssi,
+          system: sys,
+          x: xVal,
+          y: yVal,
+          source: 'handheld',
+          time,
+        };
+        const key = `${STORAGE_PREFIX}hh.${address}.${sys}.${xVal}.${yVal}`;
+        points.set(key, point);
+        try { localStorage.setItem(key, JSON.stringify(point)); } catch { storageFailed = true; }
+        if (!firstTarget) {
+          firstTarget = address;
+          firstSys = sys;
+        }
+        added++;
+      });
+      if (added > 0) {
+        example = false;
+        radio.value = 'wifi';
+        if (firstSys) position.value = firstSys;
+        optionsDirty = true;
+        updateOptions();
+        if (firstTarget && !currentPoints().length) target.value = firstTarget;
+        plotDirty = true;
+        render();
+      }
+      return added;
+    },
+    allPoints() {
+      return [...points.values()].sort((a, b) => a.time.localeCompare(b.time));
     },
   };
 }

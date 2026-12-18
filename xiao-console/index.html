@@ -4,10 +4,10 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>XIAO Control</title>
-  <link rel="stylesheet" href="style.css?v=11">
+  <link rel="stylesheet" href="style.css?v=12">
   <link rel="stylesheet" href="signal-plot.css?v=2">
   <link rel="stylesheet" href="handheld.css?v=1">
-  <script type="module" src="app.js?v=22"></script>
+  <script type="module" src="app.js?v=23"></script>
 </head>
 <body>
   <div class="app">
@@ -29,6 +29,44 @@
         <section class="device-card workspace-device" aria-labelledby="device-heading"><div class="device-icon"><svg viewBox="0 0 32 32" fill="none"><rect x="8" y="5" width="16" height="22" rx="3"/><rect x="12" y="10" width="8" height="9" rx="1"/><path d="M12 23h.01M16 23h.01M20 23h.01M5 10h3M5 15h3M5 20h3M24 10h3M24 15h3M24 20h3" stroke-linecap="round"/></svg></div><div class="device-info"><div class="device-title"><h2 id="device-heading">XIAO ESP32-C5</h2><span id="device-badge" class="badge" data-i18n="disconnected">Disconnected</span><span id="task-inline" class="badge" hidden></span></div><p id="device-detail" data-i18n="deviceHint">Connect your device to get started.</p></div><button id="connect" class="button primary"><span class="button-icon">＋</span><span data-i18n="connect">Connect device</span></button><button id="disconnect" class="button secondary" hidden data-i18n="disconnect">Disconnect</button></section>
         <section id="overview" data-view>
         <section class="stats" data-label="deviceStatus" aria-label="Device status"><div class="stat"><span class="stat-label" data-i18n="firmware">FIRMWARE</span><strong id="firmware">—</strong><span class="stat-note" data-i18n="firmwareNote">Marauder version</span></div><div class="stat"><span class="stat-label" data-i18n="task">CURRENT TASK</span><strong id="task" data-i18n="idle">Idle</strong><span class="stat-note" id="task-note" data-i18n="taskNote">Ready when you are</span></div><div class="stat"><span class="stat-label" data-i18n="gps">GPS MODULE</span><strong id="gps" data-i18n="unknown">Unknown</strong><span class="stat-note" data-i18n="gpsNote">Optional accessory</span></div><div class="stat"><span class="stat-label" data-i18n="found">NETWORKS FOUND</span><strong id="count">—</strong><span class="stat-note" data-i18n="foundNote">In the current result</span></div></section>
+        <section id="pocket-sync-panel" class="panel pocket-sync-panel">
+          <div class="panel-header">
+            <div>
+              <div class="section-kicker"><span>USB</span> <span data-i18n="handheldSyncKicker">HANDHELD SYNC</span></div>
+              <h2 data-i18n="handheldSyncTitle">Handheld Data Sync &amp; Reports</h2>
+              <p id="pocket-sync-desc" data-i18n="handheldSyncDesc">Sync field Wi-Fi scans, signal map points, alerts, BLE and Zigbee records from PocketJS firmware.</p>
+            </div>
+            <div class="actions">
+              <button id="pocket-sync-btn" type="button" class="button primary" disabled data-i18n="syncHandheldNow">Sync handheld data</button>
+              <a class="command-link" href="#advanced" data-jump-target="advanced-map" data-i18n="openBigMap">Open signal map</a>
+              <a class="command-link" href="#networks" data-i18n="networkTitle">Wi-Fi networks</a>
+            </div>
+          </div>
+          <div class="sync-chips" id="pocket-sync-chips">
+            <span><small>Wi-Fi</small><strong id="sync-cnt-wifi">0</strong></span>
+            <span><small data-i18n="syncMapPts">Map pts</small><strong id="sync-cnt-map">0</strong></span>
+            <span><small data-i18n="syncAlerts">Alerts</small><strong id="sync-cnt-alerts">0</strong></span>
+            <span><small data-i18n="group_ble">Bluetooth</small><strong id="sync-cnt-ble">0</strong></span>
+            <span><small>Zigbee/15.4</small><strong id="sync-cnt-zb">0</strong></span>
+          </div>
+          <div class="sync-actions">
+            <button id="pocket-export-wifi" type="button" class="text-button" disabled data-i18n="exportWifiCsv">Export Wi-Fi CSV</button>
+            <button id="pocket-export-map" type="button" class="text-button" disabled data-i18n="exportMapCsv">Export Map CSV</button>
+            <button id="pocket-export-alerts" type="button" class="text-button" disabled data-i18n="exportAlertsCsv">Export Alerts CSV</button>
+            <button id="pocket-export-ble" type="button" class="text-button" disabled data-i18n="exportBleCsv">Export BLE CSV</button>
+            <button id="pocket-export-zb" type="button" class="text-button" disabled data-i18n="exportZbCsv">Export Zigbee CSV</button>
+          </div>
+          <div id="pocket-sync-tables" class="sync-tables" hidden>
+            <div>
+              <h3 data-i18n="syncAlerts">Security Alerts</h3>
+              <div class="table-wrap"><table><thead><tr><th data-i18n="syncKind">TYPE</th><th data-i18n="address">ADDRESS</th><th data-i18n="channel">CH</th><th>RSSI</th><th data-i18n="syncDetail">DETAIL</th></tr></thead><tbody id="pocket-alert-rows"></tbody></table></div>
+            </div>
+            <div>
+              <h3 data-i18n="syncZbTitle">Zigbee / Thread (802.15.4)</h3>
+              <div class="table-wrap"><table><thead><tr><th>PAN ID</th><th data-i18n="syncKind">TYPE</th><th data-i18n="channel">CH</th><th>RSSI</th><th data-i18n="syncFrames">FRAMES</th></tr></thead><tbody id="pocket-zb-rows"></tbody></table></div>
+            </div>
+          </div>
+        </section>
         </section>
         <section class="panel networks" id="networks" data-view hidden><div class="panel-header"><div><div class="section-kicker"><span>01</span> <span data-i18n="discovery">DISCOVERY</span></div><h2 data-i18n="networkTitle">Wi-Fi networks</h2><p data-i18n="networkDescription">Scan nearby networks with a timed or manual stop and inspect details at a glance.</p></div><div class="actions"><label class="scan-duration"><span data-i18n="scanDuration">Scan duration</span><select id="scan-duration"><option value="15">15 s</option><option value="30" selected>30 s</option><option value="60">60 s</option><option value="120">120 s</option><option value="300">300 s</option><option value="0" data-i18n="captureUntilStopped">Until stopped</option></select></label><button id="start" class="button primary" disabled><span class="button-icon">↗</span><span data-i18n="startScan">Start scan</span></button><button id="stop" class="button secondary" disabled data-i18n="stopScan">Stop and show results</button></div></div><div class="toolbar"><label class="search"><svg viewBox="0 0 24 24" fill="none"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4 4"/></svg><input id="search" type="search" data-placeholder="searchPlaceholder" placeholder="Search networks" aria-label="Search networks"></label><label class="band-filter"><span data-i18n="bandLabel">Band</span><select id="band-filter"><option value="" data-i18n="allBands">All bands</option><option value="2.4">2.4 GHz</option><option value="5">5 GHz</option></select></label><span class="result-caption" id="result-caption" data-i18n="noResults">No results yet</span><div class="result-tools"><button id="refresh-results" class="text-button" disabled data-i18n="refreshResults">Read device results</button><button id="export-results" class="text-button" disabled data-i18n="exportResults">Export CSV</button></div></div><div class="table-wrap"><table><thead><tr><th data-i18n="name">NETWORK</th><th data-i18n="address">ADDRESS</th><th data-i18n="channel">CHANNEL</th><th><button id="sort-signal" class="sort" data-i18n="signal">SIGNAL ↕</button></th><th data-i18n="clients">CLIENTS</th><th data-i18n="security">SECURITY</th><th data-i18n="details">DETAILS</th></tr></thead><tbody id="network-rows"></tbody></table><div class="empty" id="empty"><div class="empty-icon"><svg viewBox="0 0 32 32" fill="none"><path d="M5 12a17 17 0 0 1 22 0M9 16a11 11 0 0 1 14 0M13 20a5 5 0 0 1 6 0"/><circle cx="16" cy="24" r="1.5" fill="currentColor" stroke="none"/></svg></div><strong data-i18n="emptyTitle">A little quiet here</strong><p id="empty-text" data-i18n="emptyText">Connect your device to begin exploring.</p></div></div></section>
         <section id="functions" class="command-page" data-view aria-labelledby="basic-heading">
@@ -103,7 +141,7 @@
             </div>
             <p role="status" id="map-status"></p>
             </div></div>
-            <div id="map-history" class="survey-history"><strong id="map-count"></strong><button type="button" id="map-export" class="text-button" data-i18n="exportResults">Export CSV</button><button type="button" id="map-clear" class="text-button" data-i18n="mapClear">Clear these points</button></div>
+            <div id="map-history" class="survey-history"><strong id="map-count"></strong><button type="button" id="map-export" class="text-button" data-i18n="exportResults">Export CSV</button><button type="button" id="map-export-png" class="text-button" data-i18n="exportMapPng">Export PNG</button><button type="button" id="map-clear" class="text-button" data-i18n="mapClear">Clear these points</button></div>
             <details id="map-details"><summary data-i18n="mapTable">Measured points</summary><div class="survey-table"><table><thead><tr><th data-i18n="mapTime">Time</th><th id="map-col-x"></th><th id="map-col-y"></th><th>RSSI (dBm)</th></tr></thead><tbody id="map-rows"></tbody></table></div></details>
           </section>
           <section class="command-group showcase" id="advanced-motion">

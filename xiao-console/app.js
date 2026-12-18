@@ -1,5 +1,5 @@
 import { setupMonitor } from './monitor.js?v=11';
-import { setupSignalMap } from './signal-map.js?v=3';
+import { setupSignalMap } from './signal-map.js?v=4';
 import { hasRadioObservation, setupFunctions } from './functions.js?v=15';
 import { setupCapture } from './capture.js?v=10';
 import { SerialPcapDecoder } from './pcap.js?v=10';
@@ -129,6 +129,11 @@ const state = {
   motionHistory: [],
   bandSnapshot: null,
   signalReading: '',
+  pocketMode: false,
+  alerts: [],
+  zigbee: [],
+  syncMapCount: 0,
+  syncBatch: null,
 };
 
 /**
@@ -388,6 +393,7 @@ function renderStatus() {
   elements['refresh-results'].disabled = !ready || state.busy || task !== 'idle';
   elements['export-results'].disabled = !state.networks.size;
   document.getElementById('export-bluetooth').disabled = !state.bluetooth.size;
+  renderPocketSync(ready);
   functions.update({ ready, busy: state.busy, task, taskKind: state.taskKind, gps: state.gps, networks: state.networks, wifiConnected: state.wifiStatus?.state === 'connected', wifiSsid: state.wifiStatus?.ssid ?? '' });
   elements['motion-reading'].textContent = state.motionReading || t('waitingReading');
   elements['signal-reading'].textContent = state.signalReading || t('waitingReading');
@@ -737,6 +743,43 @@ function renderMotionHover() {
  * Group named networks and keep the strongest signal on each band.
  * 按网络名称分组，并保留每个频段上最强的信号。
  */
+function renderPocketSync(ready) {
+  const btn = document.getElementById('pocket-sync-btn');
+  if (!btn) return;
+  const wifiCnt = state.networks.size;
+  const mapCnt = signalMap.allPoints ? signalMap.allPoints().length : state.syncMapCount;
+  const alertCnt = state.alerts.length;
+  const bleCnt = state.bluetooth.size;
+  const zbCnt = state.zigbee.length;
+  document.getElementById('sync-cnt-wifi').textContent = String(wifiCnt);
+  document.getElementById('sync-cnt-map').textContent = String(mapCnt);
+  document.getElementById('sync-cnt-alerts').textContent = String(alertCnt);
+  document.getElementById('sync-cnt-ble').textContent = String(bleCnt);
+  document.getElementById('sync-cnt-zb').textContent = String(zbCnt);
+
+  btn.disabled = !ready || state.busy || !state.pocketMode;
+  document.getElementById('pocket-export-wifi').disabled = !wifiCnt;
+  document.getElementById('pocket-export-map').disabled = !mapCnt;
+  document.getElementById('pocket-export-alerts').disabled = !alertCnt;
+  document.getElementById('pocket-export-ble').disabled = !bleCnt;
+  document.getElementById('pocket-export-zb').disabled = !zbCnt;
+
+  const tables = document.getElementById('pocket-sync-tables');
+  tables.hidden = !(alertCnt || zbCnt);
+  const alertBody = document.getElementById('pocket-alert-rows');
+  alertBody.replaceChildren(...state.alerts.map((a) => {
+    const tr = document.createElement('tr');
+    tr.append(cell(a.kind), cell(a.mac), cell(a.ch ? `CH ${a.ch}` : '—'), cell(`${a.rssi} dBm`), cell(`${a.label} (×${a.count})`));
+    return tr;
+  }));
+  const zbBody = document.getElementById('pocket-zb-rows');
+  zbBody.replaceChildren(...state.zigbee.map((z) => {
+    const tr = document.createElement('tr');
+    tr.append(cell(z.pan), cell(z.kind), cell(`CH ${z.ch}`), cell(`${z.rssi} dBm`), cell(String(z.frames)));
+    return tr;
+  }));
+}
+
 function bandGroups() {
   const groups = new Map();
   for (const network of state.networks.values()) {
@@ -972,6 +1015,27 @@ function clearStartupTimers() {
 function sendProbe() {
   state.probeId = `xiao-${Date.now()}`;
   sendCommand(`protocolinfo --machine ${state.probeId}`, { echo: false });
+  sendCommand('PING', { echo: false });
+}
+
+function sendPocketClock() {
+  const now = new Date();
+  const hh = String(now.getHours()).padStart(2, '0');
+  const mm = String(now.getMinutes()).padStart(2, '0');
+  const ss = String(now.getSeconds()).padStart(2, '0');
+  sendCommand(`T${hh}${mm}${ss}`, { echo: false });
+}
+
+function markPocketReady() {
+  if (state.pocketMode && state.connection === 'ready') return;
+  clearStartupTimers();
+  state.pocketMode = true;
+  state.firmware = 'PocketJS C5';
+  state.connection = 'ready';
+  showNotice('');
+  render();
+  sendPocketClock();
+  sendCommand('EXPORT', { echo: false });
 }
 
 function markReady() {
@@ -1085,6 +1149,60 @@ function handleLine(rawLine, logOffset = 0) {
     } catch (error) {
       console.warn('Invalid machine message', error);
     }
+    return;
+  }
+
+  if (line.startsWith('C5 PONG pocketjs') || (state.connection === 'starting' && line.startsWith('C5 status '))) {
+    markPocketReady();
+    return;
+  }
+  if (line.startsWith('C5SYNC ')) {
+    const rest = line.slice(7).trim();
+    if (rest.startsWith('BEGIN ')) {
+      state.syncBatch = { map: [], alerts: [], ble: [], zb: [] };
+    } else if (rest.startsWith('AP ')) {
+      try {
+        const ap = JSON.parse(rest.slice(3));
+        if (ap.bssid) {
+          upsertNetwork(ap.bssid, {
+            name: ap.ssid || '',
+            hidden: !ap.ssid,
+            channel: Number(ap.ch) || 0,
+            rssi: Number(ap.rssi) || -100,
+            security: ap.auth || '',
+            stations: Number(ap.stations) || 0,
+            frames: Number(ap.frames) || 0,
+          });
+        }
+      } catch (e) { console.warn('C5SYNC AP parse', e); }
+    } else if (rest.startsWith('MAP ') && state.syncBatch) {
+      try { state.syncBatch.map.push(JSON.parse(rest.slice(4))); } catch (e) { console.warn('C5SYNC MAP', e); }
+    } else if (rest.startsWith('ALERT ') && state.syncBatch) {
+      try { state.syncBatch.alerts.push(JSON.parse(rest.slice(6))); } catch (e) { console.warn('C5SYNC ALERT', e); }
+    } else if (rest.startsWith('BLE ') && state.syncBatch) {
+      try { state.syncBatch.ble.push(JSON.parse(rest.slice(4))); } catch (e) { console.warn('C5SYNC BLE', e); }
+    } else if (rest.startsWith('ZB ') && state.syncBatch) {
+      try { state.syncBatch.zb.push(JSON.parse(rest.slice(3))); } catch (e) { console.warn('C5SYNC ZB', e); }
+    } else if (rest === 'END' && state.syncBatch) {
+      const batch = state.syncBatch;
+      state.syncBatch = null;
+      const mapImported = signalMap.importHandheldPoints ? signalMap.importHandheldPoints(batch.map) : 0;
+      state.syncMapCount = mapImported;
+      state.alerts = batch.alerts;
+      state.zigbee = batch.zb;
+      state.bluetooth.clear();
+      batch.ble.forEach((d, idx) => {
+        state.bluetooth.set(idx + 1, {
+          index: idx + 1,
+          rssi: d.rssi,
+          name: d.name || d.vendor || d.addr,
+          addr: d.addr,
+          tag: d.tag || '',
+        });
+      });
+      showNotice('syncCompleteNotice', { wifi: state.networks.size, map: mapImported, alerts: state.alerts.length });
+    }
+    scheduleRender();
     return;
   }
 
@@ -1366,6 +1484,11 @@ function resetDeviceResults() {
   state.info = null;
   state.infoIndex = null;
   state.taskKind = '';
+  state.pocketMode = false;
+  state.alerts = [];
+  state.zigbee = [];
+  state.syncMapCount = 0;
+  state.syncBatch = null;
 }
 
 function stopScanTimer() {
@@ -2193,6 +2316,45 @@ elements['clear-log'].addEventListener('click', () => {
 elements['sort-signal'].addEventListener('click', () => {
   state.sortAscending = !state.sortAscending;
   renderNetworks();
+});
+document.getElementById('pocket-sync-btn')?.addEventListener('click', () => {
+  if (state.connection === 'ready' && state.pocketMode) sendCommand('EXPORT', { echo: false });
+});
+document.getElementById('pocket-export-wifi')?.addEventListener('click', () => {
+  if (!state.networks.size) return;
+  exportCsv('xiao-wifi-scan', [
+    ['SSID', 'BSSID', 'Channel', 'RSSI (dBm)', 'Security', 'Stations', 'Frames'],
+    ...[...state.networks.values()].map((n) => [n.name || '(Hidden)', n.bssid, n.channel, n.rssi, n.security, n.stations || 0, n.frames || 0]),
+  ]);
+});
+document.getElementById('pocket-export-map')?.addEventListener('click', () => {
+  const rows = signalMap.allPoints ? signalMap.allPoints() : [];
+  if (!rows.length) return;
+  exportCsv('xiao-signal-map-all', [
+    ['Time (UTC)', 'SSID', 'BSSID', 'System', 'X', 'Y', 'RSSI (dBm)', 'Source'],
+    ...rows.map((p) => [p.time, p.name, p.address, p.system, p.x, p.y, p.rssi, p.source || '']),
+  ]);
+});
+document.getElementById('pocket-export-alerts')?.addEventListener('click', () => {
+  if (!state.alerts.length) return;
+  exportCsv('xiao-security-alerts', [
+    ['Type', 'MAC', 'Channel', 'RSSI (dBm)', 'Count', 'Timestamp (s)', 'Label'],
+    ...state.alerts.map((a) => [a.kind, a.mac, a.ch, a.rssi, a.count, a.ts, a.label]),
+  ]);
+});
+document.getElementById('pocket-export-ble')?.addEventListener('click', () => {
+  if (!state.bluetooth.size) return;
+  exportCsv('xiao-ble-scan', [
+    ['Index', 'Name', 'Address', 'RSSI (dBm)', 'Tag'],
+    ...[...state.bluetooth.values()].map((d) => [d.index, d.name, d.addr || '', d.rssi, d.tag || '']),
+  ]);
+});
+document.getElementById('pocket-export-zb')?.addEventListener('click', () => {
+  if (!state.zigbee.length) return;
+  exportCsv('xiao-zigbee-154', [
+    ['PAN ID', 'Type', 'Channel', 'RSSI (dBm)', 'LQI', 'Frames', 'Beacons'],
+    ...state.zigbee.map((z) => [z.pan, z.kind, z.ch, z.rssi, z.lqi, z.frames, z.beacons]),
+  ]);
 });
 navigator.serial?.addEventListener('disconnect', (event) => {
   if (event.target === state.port) handleLost(new Error('USB device removed'));

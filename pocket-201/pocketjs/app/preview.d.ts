@@ -32,5 +32,6 @@ export function preview(clock:{
   capCmd?:number,capMode?:number,capDuration?:number,capChannel?:number,capTarget?:string,capture?:any,
   lanCmd?:number,lanTarget?:string,lan?:any,
   detectCmd?:number,detect?:any,
+  zbCmd?:number,zb?:any,
   consoleCmd?:number,clockBase?:number
 },changeLanguage:()=>void):Preview;

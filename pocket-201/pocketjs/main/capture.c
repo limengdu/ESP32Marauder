@@ -5,6 +5,7 @@
 #include "network.h"
 #include "pcap_buf.h"
 #include "scanner.h"
+#include "zigbee.h"
 #include "driver/usb_serial_jtag.h"
 #include "esp_heap_caps.h"
 #include "esp_timer.h"
@@ -260,6 +261,7 @@ static bool begin_capture(uint8_t mode, uint8_t ch, uint16_t dur_s, const char *
     csi_stop();
     ble_stop();
     detect_stop();
+    zigbee_stop();
 
     last_err[0] = 0;
     exported = false;

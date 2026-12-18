@@ -25,6 +25,7 @@ _Static_assert(sizeof(saved_cred_t) == 98, "Unexpected saved_cred_t size");
 _Static_assert(sizeof(saved_link_t) == 48, "Unexpected saved_link_t size");
 _Static_assert(sizeof(saved_ble_t) == 40, "Unexpected saved_ble_t size");
 _Static_assert(sizeof(saved_map_pt_t) == 20, "Unexpected saved_map_pt_t size");
+_Static_assert(sizeof(saved_alert_t) == 48, "Unexpected saved_alert_t size");
 _Static_assert(sizeof(blob_hdr_t) + STORAGE_MAX_APS * sizeof(saved_ap_t) <= 2400, "AP blob exceeds budget");
 
 static nvs_handle_t store_handle;
@@ -247,5 +248,23 @@ bool storage_save_map_pts(const saved_map_pt_t *pts, size_t count)
 void storage_clear_map_pts(void)
 {
     static const char *const keys[] = {"mapPts"};
+    erase_keys(keys, 1);
+}
+
+size_t storage_load_alerts(saved_alert_t *out, size_t max_count)
+{
+    size_t cap = max_count < STORAGE_MAX_ALERTS ? max_count : STORAGE_MAX_ALERTS;
+    return load_blob("alerts", sizeof(saved_alert_t), out, cap, NULL);
+}
+
+bool storage_save_alerts(const saved_alert_t *alerts, size_t count)
+{
+    size_t n = count < STORAGE_MAX_ALERTS ? count : STORAGE_MAX_ALERTS;
+    return save_blob("alerts", sizeof(saved_alert_t), alerts, n, 0);
+}
+
+void storage_clear_alerts(void)
+{
+    static const char *const keys[] = {"alerts"};
     erase_keys(keys, 1);
 }

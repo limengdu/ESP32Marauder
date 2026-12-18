@@ -915,32 +915,88 @@ export function menuCanvas() {
     words[1] = bottom;
     words[2] = 185;
   }
-  function layoutBle({ scanning, dur, left, activeMode, progress, count, alertCount, err, hasDevs, rows, filter, search, t, primaryAction, primaryLabel }) {
+  function layoutBle({ scanning, dur, left, activeMode, progress, count, alertCount, err, hasDevs, rows, filter, search, sentinelActive, sentinelSec, followerCount, trackers, t, primaryAction, primaryLabel }) {
     cursor = 3;
     hits = [];
     curBg = black;
     view = "wifi-results";
     bottom = 233;
-    const interactiveTop = !scanning && hasDevs;
-    box(24, 10, 150, 36, panel, 12);
+    const isSentinel = filter === "sentinel";
+    const interactiveTop = !scanning && !sentinelActive && (hasDevs || isSentinel || true);
+    box(8, 10, 180, 36, panel, 12);
     [
       ["", t("all")],
       ["named", t("bleNamed")],
-      ["alerts", t("bleAlerts")]
+      ["alerts", t("bleAlerts")],
+      ["sentinel", t("bleTabSentinel")]
     ].forEach(([v, label], i) => {
-      const tx = 27 + i * 49;
-      const sel = interactiveTop && filter === v;
-      if (sel) box(tx, 13, 46, 30, blue, 9);
-      text(label, tx, 28, 46, sel ? ink : gray, 0, 0.5, sel ? blue : panel);
-      if (interactiveTop) hits.push({ action: "bleFilter:" + v, x: tx - 2, y: 4, w: 49, h: 44 });
+      const tx = 11 + i * 44;
+      const sel = filter === v;
+      if (sel) box(tx, 13, 42, 30, v === "sentinel" && followerCount > 0 ? pink : blue, 9);
+      text(label, tx, 28, 42, sel ? ink : gray, 0, 0.5, sel ? (v === "sentinel" && followerCount > 0 ? pink : blue) : panel);
+      if (!scanning && !sentinelActive) hits.push({ action: "bleFilter:" + v, x: tx - 1, y: 4, w: 44, h: 44 });
     });
-    const activeSearch = interactiveTop && !!search;
-    box(180, 10, 36, 36, !interactiveTop ? 0x18e4 : activeSearch ? blue : panel, 12);
-    icon("search", 198, 28, !interactiveTop ? gray : activeSearch ? ink : white);
-    if (interactiveTop) hits.push({ action: "search", x: 177, y: 4, w: 44, h: 44 });
+    const canSearch = !scanning && !isSentinel && hasDevs;
+    const activeSearch = canSearch && !!search;
+    box(194, 10, 38, 36, !canSearch ? 0x18e4 : activeSearch ? blue : panel, 12);
+    icon("search", 213, 28, !canSearch ? gray : activeSearch ? ink : white);
+    if (canSearch) hits.push({ action: "search", x: 191, y: 4, w: 44, h: 44 });
 
     let height = 0;
     const x = 8, w = 224;
+    if (isSentinel) {
+      let pos = 300;
+      const hitCol = followerCount > 0 ? pink : sentinelActive ? green : gray;
+      const stTxt = followerCount > 0 ? t("bleSentinelHit") : sentinelActive ? t("bleSentinelClear") : t("bleTabSentinel");
+      box(x, pos, w, 52, panel, 10);
+      text(stTxt, x + 9, pos + 16, 150, hitCol, 1, 0, panel);
+      text(sentinelActive ? (sentinelSec + t("secUnit")) : t("idle"), x + 162, pos + 16, 53, sentinelActive ? colors.aqua : gray, 0, 1, panel);
+      text(t("bleAlertsCount") + ": " + (trackers?.length ?? 0) + " · " + (followerCount || 0) + "!", x + 9, pos + 37, w - 18, followerCount > 0 ? orange : gray, 0, 0, panel);
+      pos += 58;
+      if (!trackers || !trackers.length) {
+        const lines = wrap(t("bleSentinelIdle"), w - 16, 0);
+        lines.slice(0, 3).forEach((ln, i) => text(ln, x + 8, pos + 20 + i * 16, w - 16, gray, 0, 0.5, black));
+        height = bottom - 48;
+      } else {
+        for (let i = 0; i < trackers.length && i < 16; i++) {
+          if (pos + 46 > 3380) break;
+          const tr = trackers[i];
+          const cy = pos + 23;
+          const tc = tr.follower ? pink : orange;
+          box(x, cy - 10, 30, 20, panel, 6);
+          text(tr.follower ? "!!" : "TAG", x, cy, 30, tc, 0, 0.5, panel);
+          const lbl = tr.name || ("AirTag · " + tr.addr.slice(-5));
+          const locLbl = t("bleLocate");
+          box(x + w - 44, cy - 11, 44, 22, tr.follower ? 0x4106 : hover, 7);
+          text(locLbl, x + w - 44, cy, 44, tr.follower ? pink : colors.aqua, 0, 0.5, tr.follower ? 0x4106 : hover);
+          hits.push({ action: "sentinelTrack:" + tr.addr, x: x + w - 48, y: pos, w: 48, h: 46 });
+          const avail = w - 36 - 48;
+          text(lbl, x + 36, cy - 8, avail, white, 1, 0);
+          text(tr.rssi + "dBm · " + t("bleSeenSpan") + " " + tr.span + t("secUnit") + " ×" + tr.sightings, x + 36, cy + 9, avail, tc, 0, 0);
+          if (i < trackers.length - 1) box(x, pos + 45, w, 1, line);
+          pos += 46;
+        }
+        height = pos - 296 + 4;
+      }
+      box(0, 233, 240, 1, line);
+      if (sentinelActive) {
+        const sLbl = t("bleSentinelStop");
+        box(20, 240, 200, 40, 0x4106, 10 | 64 | 128);
+        text(sLbl, 20, 260, 200, pink, width(sLbl) > 180 ? 0 : 1, 0.5, 0x4106);
+        hits.push({ action: "bleStop", x: 20, y: 240, w: 200, h: 40 });
+      } else {
+        const bLbl = t("bleSentinelStart");
+        box(20, 240, 200, 40, blue, 10 | 64 | 128);
+        text(bLbl, 20, 260, 200, ink, width(bLbl) > 180 ? 0 : 1, 0.5, blue);
+        hits.push({ action: "bleSentinelStart", x: 20, y: 240, w: 200, h: 40 });
+      }
+      height = Math.min(3200, Math.max(bottom - 48, Math.ceil(height)));
+      limit = Math.max(0, height - bottom + 48);
+      words[0] = cursor;
+      words[1] = bottom;
+      words[2] = height;
+      return;
+    }
     if (scanning) {
       const alerts = alertCount || 0;
       const ph = alerts > 0 ? 134 : 112;
@@ -1670,9 +1726,9 @@ export function menuCanvas() {
     const x = 8, w = 224;
     let pos = 300;
     box(x, pos, w, 34, panel, 9);
-    const tabs = [["lock", t("chTabLock")], ["traffic", t("chTabTraffic")]];
-    const tabW = (w - 3) / 2;
-    for (let i = 0; i < 2; i++) {
+    const tabs = [["lock", t("chTabLock")], ["traffic", t("chTabTraffic")], ["radar", t("chTabRadar")]];
+    const tabW = (w - 3) / 3;
+    for (let i = 0; i < 3; i++) {
       const tx = x + 3 + tabW * i;
       const sel = i === 1;
       if (sel) box(tx, pos + 3, tabW - 3, 28, hover, 6);
@@ -1747,9 +1803,9 @@ export function menuCanvas() {
     const x = 8, w = 224;
     let pos = 300;
     box(x, pos, w, 34, panel, 9);
-    const tabs = [["lock", t("chTabLock")], ["traffic", t("chTabTraffic")]];
-    const tabW = (w - 3) / 2;
-    for (let i = 0; i < 2; i++) {
+    const tabs = [["lock", t("chTabLock")], ["traffic", t("chTabTraffic")], ["radar", t("chTabRadar")]];
+    const tabW = (w - 3) / 3;
+    for (let i = 0; i < 3; i++) {
       const tx = x + 3 + tabW * i;
       const sel = i === 0;
       if (sel) box(tx, pos + 3, tabW - 3, 28, hover, 6);
@@ -1757,6 +1813,7 @@ export function menuCanvas() {
       hits.push({ action: "channelTab:" + tabs[i][0], x: tx, y: pos, w: tabW, h: 34 });
     }
     pos += 40;
+    const bandTabW = (w - 3) / 2;
 
     box(x, pos, w, 50, panel, 10);
     text(t("currentChannel"), x + 9, pos + 14, 110, gray, 0, 0, panel);
@@ -1769,11 +1826,11 @@ export function menuCanvas() {
     box(x, pos, w, 32, panel, 9);
     const bands = ["2.4G", "5G"];
     for (let i = 0; i < 2; i++) {
-      const tx = x + 3 + tabW * i;
+      const tx = x + 3 + bandTabW * i;
       const sel = band === bands[i];
-      if (sel) box(tx, pos + 3, tabW - 3, 26, hover, 6);
-      text(bands[i], tx, pos + 16, tabW - 3, sel ? white : gray, 0, 0.5, sel ? hover : panel);
-      hits.push({ action: "chBand:" + bands[i], x: tx, y: pos, w: tabW, h: 32 });
+      if (sel) box(tx, pos + 3, bandTabW - 3, 26, hover, 6);
+      text(bands[i], tx, pos + 16, bandTabW - 3, sel ? white : gray, 0, 0.5, sel ? hover : panel);
+      hits.push({ action: "chBand:" + bands[i], x: tx, y: pos, w: bandTabW, h: 32 });
     }
     pos += 38;
 
@@ -1850,8 +1907,8 @@ export function menuCanvas() {
         if (pos + 42 > 3380) break;
         const item = rows[i];
         const cy = pos + 21;
-        const bCol = item.kind === "deauth" ? pink : item.kind === "remoteId" ? colors.aqua : orange;
-        const bTxt = item.kind === "ble" ? "BLE" : item.kind === "deauth" ? "DE" : item.kind === "remoteId" ? "RID" : item.kind === "sae" ? "SAE" : "PIN";
+        const bCol = item.kind === "deauth" ? pink : item.kind === "remoteId" ? colors.aqua : item.kind === "tracker" ? pink : orange;
+        const bTxt = item.kind === "ble" ? "BLE" : item.kind === "deauth" ? "DE" : item.kind === "remoteId" ? "RID" : item.kind === "sae" ? "SAE" : item.kind === "tracker" ? "TRK" : "PIN";
         box(x, cy - 10, 28, 20, panel, 6);
         text(bTxt, x, cy, 28, bCol, 0, 0.5, panel);
         const rightTxt = item.rssi != null ? String(item.rssi) : "";
@@ -1910,7 +1967,7 @@ export function menuCanvas() {
     words[1] = bottom;
     words[2] = height;
   }
-  function layoutLan({ title, current, statusLbl, scanning, probed, total, progress, hostCount, hosts, t }) {
+  function layoutLan({ title, tab, current, statusLbl, scanning, probed, total, progress, hostCount, hosts, health, auditActive, auditDone, auditProbed, auditTotal, suspectCount, t }) {
     cursor = 3;
     hits = [];
     curBg = black;
@@ -1945,13 +2002,136 @@ export function menuCanvas() {
       return;
     }
 
-    box(x, pos, w, 46, panel, 10);
-    text(current.name, x + 9, pos + 13, 136, white, 1, 0, panel);
-    text(current.band + " · CH " + current.channel, x + 148, pos + 13, 67, colors.aqua, 0, 1, panel);
-    box(x + 9, pos + 24, w - 18, 1, line);
-    text(current.ip, x + 9, pos + 35, 108, green, 0, 0, panel);
-    text("GW " + (current.gateway || "—"), x + 118, pos + 35, 97, gray, 0, 1, panel);
-    pos += 52;
+    box(x, pos, w, 32, panel, 9);
+    const lanTabs = [["hosts", t("lanTabHosts")], ["health", t("lanTabHealth")], ["audit", t("lanTabAudit")]];
+    const tabW = (w - 3) / 3;
+    for (let i = 0; i < 3; i++) {
+      const tx = x + 3 + tabW * i;
+      const sel = tab === lanTabs[i][0];
+      if (sel) box(tx, pos + 3, tabW - 3, 26, hover, 6);
+      text(lanTabs[i][1], tx, pos + 16, tabW - 3, sel ? white : gray, 0, 0.5, sel ? hover : panel);
+      hits.push({ action: "lanTab:" + lanTabs[i][0], x: tx, y: pos, w: tabW, h: 32 });
+    }
+    pos += 36;
+
+    if (tab === "health") {
+      const h = health || {};
+      const hAct = Boolean(h.active);
+      const loss = h.loss ?? 0;
+      const dnsSt = h.dnsState ?? 0;
+      const jit = h.jitterMs;
+      let vKey = "lanHealthIdle", vCol = gray;
+      if (hAct) { vKey = "lanHealthChecking"; vCol = colors.aqua; }
+      else if ((h.sent ?? 0) > 0) {
+        if (loss >= 20 || (h.recv ?? 0) === 0) { vKey = "lanHealthDown"; vCol = pink; }
+        else if (dnsSt === 3) { vKey = "lanHealthNoDns"; vCol = orange; }
+        else if (jit != null && jit >= 25) { vKey = "lanHealthJitter"; vCol = orange; }
+        else { vKey = "lanHealthOk"; vCol = green; }
+      }
+      box(x, pos, w, 30, panel, 9);
+      text(t(vKey), x + 9, pos + 15, 160, vCol, 0, 0, panel);
+      text((h.sent ?? 0) + "/20", x + 170, pos + 15, 45, colors.aqua, 0, 1, panel);
+      pos += 34;
+
+      const rttSeries = (h.rtts || []).filter(v => v >= -1).map(v => ({ value: v > 0 ? v : 0 }));
+      box(x, pos, w, 58, panel, 10);
+      const maxRtt = Math.max(30, h.maxMs ?? 0, 10);
+      options = { series: rttSeries, seriesMax: maxRtt };
+      series(x + 8, pos + 10, w - 16, 40);
+      pos += 62;
+
+      const halfW = 109;
+      box(x, pos, halfW, 38, panel, 8);
+      text(t("lanRttAvg"), x + 8, pos + 11, halfW - 16, gray, 0, 0, panel);
+      text(h.avgMs != null ? (h.avgMs + " ms") : "—", x + 8, pos + 27, halfW - 16, h.avgMs != null ? green : gray, 1, 0, panel);
+      box(x + 115, pos, halfW, 38, panel, 8);
+      text(t("lanJitter"), x + 123, pos + 11, halfW - 16, gray, 0, 0, panel);
+      text(jit != null ? (jit + " ms") : "—", x + 123, pos + 27, halfW - 16, jit != null && jit >= 25 ? orange : colors.aqua, 1, 0, panel);
+      pos += 42;
+
+      box(x, pos, halfW, 38, panel, 8);
+      text(t("lanLoss"), x + 8, pos + 11, halfW - 16, gray, 0, 0, panel);
+      text((h.sent ?? 0) > 0 ? (loss + "%") : "—", x + 8, pos + 27, halfW - 16, loss > 0 ? orange : blue, 1, 0, panel);
+      box(x + 115, pos, halfW, 38, panel, 8);
+      text(t("lanDns"), x + 123, pos + 11, halfW - 16, gray, 0, 0, panel);
+      const dnsTxt = dnsSt === 2 ? ((h.dnsMs ?? 1) + " ms") : dnsSt === 1 ? t("lanDnsTesting") : dnsSt === 3 ? t("lanDnsFail") : "—";
+      const dnsCol = dnsSt === 2 ? green : dnsSt === 3 ? pink : dnsSt === 1 ? colors.aqua : gray;
+      text(dnsTxt, x + 123, pos + 27, halfW - 16, dnsCol, 1, 0, panel);
+      pos += 42;
+
+      box(0, 233, 240, 1, line);
+      const act = hAct ? "lanStop" : "lanHealthStart";
+      const lbl = t(hAct ? "stopScan" : "lanHealthStart");
+      const paper = hAct ? 0x4106 : blue, col = hAct ? pink : ink;
+      box(20, 240, 200, 40, paper, 10 | 64 | 128);
+      text(lbl, 20, 260, 200, col, width(lbl) > 180 ? 0 : 1, 0.5, paper);
+      hits.push({ action: act, x: 20, y: 240, w: 200, h: 40 });
+      const height = Math.min(3200, Math.max(bottom - 48, Math.ceil(pos - 296 + 4)));
+      limit = Math.max(0, height - bottom + 48);
+      words[0] = cursor;
+      words[1] = bottom;
+      words[2] = height;
+      return;
+    }
+
+    if (tab === "audit") {
+      let height = bottom - 48;
+      const aRunning = auditActive || scanning;
+      const vTxt = aRunning ? t("lanAuditRunning")
+        : auditDone ? (suspectCount > 0 ? (suspectCount + " " + t("lanAuditAlert")) : t("lanAuditSafe"))
+        : t("lanTabAudit");
+      const vCol = aRunning ? colors.aqua : !auditDone ? gray : suspectCount > 0 ? pink : green;
+      box(x, pos, w, 34, panel, 9);
+      text(vTxt, x + 9, pos + 17, 154, vCol, 0, 0, panel);
+      text(auditTotal > 0 ? (auditProbed + "/" + auditTotal) : (hosts.length + " IP"), x + 165, pos + 17, 50, white, 0, 1, panel);
+      pos += 38;
+
+      if (!hosts.length && !aRunning) {
+        const lines = wrap(t("lanAuditIdle"), w - 12, 0);
+        lines.slice(0, 3).forEach((ln, i) => text(ln, x + 6, pos + 20 + i * 16, w - 12, gray, 0, 0.5, black));
+      } else {
+        const portNames = [[1, "554"], [2, "80"], [4, "8080"], [8, "8000"], [16, "37777"]];
+        for (let i = 0; i < hosts.length; i++) {
+          if (pos + 44 > 3380) break;
+          const h = hosts[i];
+          const cy = pos + 22;
+          const risk = h.risk || 0;
+          const rCol = risk === 2 ? pink : risk === 1 ? orange : green;
+          const badge = risk === 2 ? "CAM" : risk === 1 ? "CHK" : "OK";
+          box(x, cy - 10, 30, 20, panel, 6);
+          text(badge, x, cy, 30, rCol, 0, 0.5, panel);
+          icon("next", x + w - 10, cy, gray);
+          const openList = portNames.filter(([m]) => (h.ports || 0) & m).map(([, n]) => n).join(",");
+          const sub = openList ? (t("lanPortOpen") + " " + openList + (h.vendor ? " · " + h.vendor : ""))
+            : (h.vendor || h.mac || "ARP");
+          text(h.ip, x + 36, cy - 8, w - 58, white, 1, 0);
+          text(sub, x + 36, cy + 9, w - 58, risk > 0 ? rCol : gray, 0, 0);
+          if (i < hosts.length - 1) box(x, pos + 43, w, 1, line);
+          hits.push({ action: "lanHost:" + i, x, y: pos, w, h: 44 });
+          pos += 44;
+        }
+        height = pos - 296 + 4;
+      }
+      box(0, 233, 240, 1, line);
+      const act = aRunning ? "lanStop" : "lanAuditStart";
+      const lbl = t(aRunning ? "stopScan" : "lanAuditStart");
+      const paper = aRunning ? 0x4106 : blue, col = aRunning ? pink : ink;
+      box(20, 240, 200, 40, paper, 10 | 64 | 128);
+      text(lbl, 20, 260, 200, col, width(lbl) > 180 ? 0 : 1, 0.5, paper);
+      hits.push({ action: act, x: 20, y: 240, w: 200, h: 40 });
+      height = Math.min(3200, Math.max(bottom - 48, Math.ceil(height)));
+      limit = Math.max(0, height - bottom + 48);
+      words[0] = cursor;
+      words[1] = bottom;
+      words[2] = height;
+      return;
+    }
+
+    box(x, pos, w, 40, panel, 10);
+    text(current.name, x + 9, pos + 12, 136, white, 1, 0, panel);
+    text(current.band + " · CH " + current.channel, x + 148, pos + 12, 67, colors.aqua, 0, 1, panel);
+    text(current.ip + "  GW " + (current.gateway || "—"), x + 9, pos + 29, w - 18, green, 0, 0, panel);
+    pos += 44;
 
     const drawHostRow = (h, ry, drawLine, clickable) => {
       const cy = ry + 22;
@@ -2321,6 +2501,204 @@ export function menuCanvas() {
     words[1] = bottom;
     words[2] = bottom - 48;
   }
+  function layoutChannelRadar({ title, best24, best5, curEval, bars24, bars5, hasAps, t }) {
+    cursor = 3;
+    hits = [];
+    curBg = black;
+    view = "channel-radar";
+    bottom = 233;
+    icon("back", 36, 28);
+    icon("home", 204, 28, white);
+    if (width(title, 2) > 134) marquee(title, 53, 28, 134, white, 2, black);
+    else text(title, 53, 28, 134, white, 2, 0.5, black);
+    hits.push({ action: "back", x: 0, y: 0, w: 58, h: 48 });
+    hits.push({ action: "home", x: 182, y: 0, w: 58, h: 48 });
+    box(0, 47, 240, 1, line);
+
+    const x = 8, w = 224;
+    let pos = 300;
+    box(x, pos, w, 34, panel, 9);
+    const tabs = [["lock", t("chTabLock")], ["traffic", t("chTabTraffic")], ["radar", t("chTabRadar")]];
+    const tabW = (w - 3) / 3;
+    for (let i = 0; i < 3; i++) {
+      const tx = x + 3 + tabW * i;
+      const sel = i === 2;
+      if (sel) box(tx, pos + 3, tabW - 3, 28, hover, 6);
+      text(tabs[i][1], tx, pos + 17, tabW - 3, sel ? white : gray, 0, 0.5, sel ? hover : panel);
+      hits.push({ action: "channelTab:" + tabs[i][0], x: tx, y: pos, w: tabW, h: 34 });
+    }
+    pos += 38;
+
+    if (!hasAps) {
+      box(x, pos, w, 68, panel, 10);
+      const lines = wrap(t("chRadarEmpty"), w - 18, 0);
+      lines.slice(0, 2).forEach((ln, i) => text(ln, x + 9, pos + 22 + i * 18, w - 18, gray, 0, 0.5, panel));
+      box(0, 233, 240, 1, line);
+      const sLbl = t("csiScanNear");
+      box(20, 240, 200, 40, blue, 10 | 64 | 128);
+      text(sLbl, 20, 260, 200, ink, width(sLbl) > 180 ? 0 : 1, 0.5, blue);
+      hits.push({ action: "go:wifi", x: 20, y: 240, w: 200, h: 40 });
+      limit = 0;
+      words[0] = cursor;
+      words[1] = bottom;
+      words[2] = bottom - 48;
+      return;
+    }
+
+    box(x, pos, w, 34, panel, 9);
+    text(t("chRadarBest") + ": 2.4G CH " + best24 + " · 5G CH " + best5, x + 9, pos + 11, w - 18, green, 0, 0, panel);
+    if (curEval) {
+      const eCol = curEval.tier === "clean" ? green : curEval.tier === "mod" ? orange : pink;
+      text(t("chRadarCur") + " CH " + curEval.ch + " · " + t("chRadar" + (curEval.tier === "clean" ? "Clean" : curEval.tier === "mod" ? "Mod" : "Busy")), x + 9, pos + 25, w - 18, eCol, 0, 0, panel);
+    }
+    pos += 38;
+
+    box(x, pos, w, 52, panel, 10);
+    text("2.4G (CH 1–13)", x + 8, pos + 10, w - 16, colors.aqua, 0, 0, panel);
+    bars24.forEach((b, i) => {
+      const bx = x + 12 + i * 16;
+      const bh = Math.max(3, Math.round(b.load * 24));
+      const col = b.tier === "clean" ? green : b.tier === "mod" ? orange : pink;
+      box(bx, pos + 40 - bh, 11, bh, col, 2);
+      if (b.ch === 1 || b.ch === 6 || b.ch === 11) {
+        text(String(b.ch), bx - 1, pos + 46, 13, b.ch === best24 ? green : gray, 0, 0.5, panel);
+      }
+    });
+    pos += 56;
+
+    box(x, pos, w, 46, panel, 10);
+    text("5G (CH 36–165)", x + 8, pos + 10, w - 16, colors.aqua, 0, 0, panel);
+    bars5.forEach((b, i) => {
+      const bx = x + 10 + i * 16;
+      const bh = Math.max(3, Math.round(b.load * 20));
+      const col = b.tier === "clean" ? green : b.tier === "mod" ? orange : pink;
+      box(bx, pos + 36 - bh, 11, bh, col, 2);
+    });
+    pos += 50;
+
+    box(0, 233, 240, 1, line);
+    const bLbl = t("lockChannel") + " CH " + best24;
+    box(20, 240, 200, 40, blue, 10 | 64 | 128);
+    text(bLbl, 20, 260, 200, ink, width(bLbl) > 180 ? 0 : 1, 0.5, blue);
+    hits.push({ action: "radarLockBest:" + best24, x: 20, y: 240, w: 200, h: 40 });
+    const height = Math.min(3200, Math.max(bottom - 48, Math.ceil(pos - 296 + 4)));
+    limit = Math.max(0, height - bottom + 48);
+    words[0] = cursor;
+    words[1] = bottom;
+    words[2] = height;
+  }
+
+  function layoutZigbee({ title, active, ch, progress, left, totalFrames, probes, err, channels, pans, overlapCh, t }) {
+    cursor = 3;
+    hits = [];
+    curBg = black;
+    view = "zigbee-view";
+    bottom = 233;
+    icon("back", 36, 28);
+    icon("home", 204, 28, white);
+    if (width(title, 2) > 134) marquee(title, 53, 28, 134, white, 2, black);
+    else text(title, 53, 28, 134, white, 2, 0.5, black);
+    hits.push({ action: "back", x: 0, y: 0, w: 58, h: 48 });
+    hits.push({ action: "home", x: 182, y: 0, w: 58, h: 48 });
+    box(0, 47, 240, 1, line);
+
+    const x = 8, w = 224, halfW = 109;
+    let pos = 300;
+    box(x, pos, halfW, 38, panel, 8);
+    text(t("zbFrames"), x + 8, pos + 11, halfW - 16, gray, 0, 0, panel);
+    text(String(totalFrames || 0), x + 8, pos + 27, halfW - 16, blue, 1, 0, panel);
+    box(x + 115, pos, halfW, 38, panel, 8);
+    text(t("zbPans"), x + 123, pos + 11, halfW - 16, gray, 0, 0, panel);
+    text(String(pans?.length ?? 0), x + 123, pos + 27, halfW - 16, (pans?.length ?? 0) > 0 ? green : gray, 1, 0, panel);
+    pos += 42;
+
+    if (active) {
+      box(x, pos, w, 26, panel, 8);
+      text(t("zbSweeping"), x + 9, pos + 11, 140, colors.aqua, 0, 0, panel);
+      text("CH " + ch + " · " + left + t("secUnit"), x + 150, pos + 11, 65, white, 0, 1, panel);
+      box(x + 8, pos + 20, w - 16, 3, hover, 1);
+      const pw = Math.round((w - 16) * Math.max(0, Math.min(1, progress ?? 0)));
+      if (pw > 0) box(x + 8, pos + 20, pw, 3, colors.aqua, 1);
+      pos += 30;
+    }
+
+    let peakCh = 0, peakEd = -127;
+    (channels || []).forEach(c => {
+      if (c.peak > -120 && c.peak > peakEd) { peakEd = c.peak; peakCh = c.ch; }
+    });
+    const hasScanned = peakCh > 0 || (totalFrames || 0) > 0 || (probes || 0) > 0;
+
+    box(x, pos, w, 62, panel, 10);
+    const ovTxt = err ? ("15.4 " + err) : overlapCh ? (t("zbWifiHit") + overlapCh) : t("zbWifiClear");
+    if (peakCh > 0) {
+      text(ovTxt, x + 8, pos + 11, w - 96, err ? pink : overlapCh ? orange : green, 0, 0, panel);
+      text("CH" + peakCh + " " + peakEd + "dBm", x + w - 84, pos + 11, 76, colors.aqua, 0, 1, panel);
+    } else {
+      text(ovTxt, x + 8, pos + 11, w - 16, err ? pink : overlapCh ? orange : green, 0, 0, panel);
+    }
+    (channels || []).forEach((c, i) => {
+      const bx = x + 10 + i * 13;
+      const edNorm = Math.max(0, Math.min(1, ((c.peak > -120 ? c.peak : -105) + 105) / 60));
+      const bh = Math.max(3, Math.round(Math.max(edNorm, Math.min(1, (c.frames || 0) / 10)) * 32));
+      const col = c.pans > 0 ? green : c.frames > 0 ? colors.aqua : edNorm > 0.5 ? orange : line;
+      box(bx, pos + 52 - bh, 9, bh, col, 2);
+      if (i % 5 === 0) text(String(c.ch), bx - 3, pos + 57, 15, gray, 0, 0.5, panel);
+    });
+    pos += 66;
+
+    let height = bottom - 48;
+    if (!pans || !pans.length) {
+      if (!active) {
+        const lines = wrap(t(hasScanned ? "zbNoneFound" : "zbEmpty"), w - 12, 0);
+        const shown = lines.slice(0, 3);
+        shown.forEach((ln, i) => text(ln, x + 6, pos + 10 + i * 15, w - 12, gray, 0, 0.5, black));
+        height = Math.max(height, pos + 10 + shown.length * 15 - 296 + 6);
+      }
+    } else {
+      for (let i = 0; i < pans.length; i++) {
+        if (pos + 42 > 3380) break;
+        const p = pans[i];
+        const cy = pos + 21;
+        const kCol = p.kind === "Thread" ? colors.aqua : green;
+        box(x, cy - 10, 32, 20, panel, 6);
+        text(p.kind === "Thread" ? "THD" : p.kind === "Zigbee" ? "ZB" : "15.4", x, cy, 32, kCol, 0, 0.5, panel);
+        text(p.rssi + " dBm", x + 158, cy, 62, p.rssi > -65 ? green : blue, 0, 1);
+        text("PAN " + p.pan, x + 38, cy - 8, 118, white, 1, 0);
+        text("CH " + p.ch + " · " + p.frames + "f · LQI " + p.lqi, x + 38, cy + 9, 118, gray, 0, 0);
+        if (i < pans.length - 1) box(x, pos + 41, w, 1, line);
+        pos += 42;
+      }
+      height = pos - 296 + 4;
+    }
+
+    box(0, 233, 240, 1, line);
+    if (active) {
+      const sLbl = t("stopScan");
+      box(20, 240, 200, 40, 0x4106, 10 | 64 | 128);
+      text(sLbl, 20, 260, 200, pink, width(sLbl) > 180 ? 0 : 1, 0.5, 0x4106);
+      hits.push({ action: "zbStop", x: 20, y: 240, w: 200, h: 40 });
+    } else {
+      const hasData = (pans?.length ?? 0) > 0 || (totalFrames || 0) > 0 || hasScanned;
+      const bw = hasData ? 132 : 200;
+      const sLbl = t("zbScan");
+      box(20, 240, bw, 40, blue, hasData ? (10 | 64) : (10 | 64 | 128));
+      text(sLbl, 20, 260, bw, ink, width(sLbl) > bw - 10 ? 0 : 1, 0.5, blue);
+      hits.push({ action: "zbStart", x: 20, y: 240, w: bw, h: 40 });
+      if (hasData) {
+        const cLbl = t("clear");
+        box(158, 240, 62, 40, hover, 10 | 128);
+        text(cLbl, 158, 260, 62, white, width(cLbl) > 54 ? 0 : 1, 0.5, hover);
+        hits.push({ action: "zbClear", x: 158, y: 240, w: 62, h: 40 });
+      }
+    }
+
+    height = Math.min(3200, Math.max(bottom - 48, Math.ceil(height)));
+    limit = Math.max(0, height - bottom + 48);
+    words[0] = cursor;
+    words[1] = bottom;
+    words[2] = height;
+  }
+
   function layoutSignalTargets({ title, tab, current, rows, selectedKey, t }) {
     cursor = 3;
     hits = [];
@@ -2411,6 +2789,6 @@ export function menuCanvas() {
     const py=y>=48 && y<bottom?296+y-48+offset:y;
     return hits.find(b=>x>=b.x && x<b.x+b.w && py>=b.y && py<b.y+b.h);
   }
-  return {layout,layoutWifi,layoutDual,layoutMap,layoutMotion,layoutBle,layoutCapture,layoutCaptureList,layoutClients,layoutApStations,layoutStationDetail,layoutProbeDetail,layoutApTraffic,layoutChannelTraffic,layoutChannelLock,layoutDetect,layoutLan,layoutLanHost,layoutConsole,layoutConsoleDetail,layoutSignal,layoutSignalTargets,pick,get buffer(){return words.buffer;},get limit(){return limit;},
+  return {layout,layoutWifi,layoutDual,layoutMap,layoutMotion,layoutBle,layoutCapture,layoutCaptureList,layoutClients,layoutApStations,layoutStationDetail,layoutProbeDetail,layoutApTraffic,layoutChannelTraffic,layoutChannelLock,layoutChannelRadar,layoutZigbee,layoutDetect,layoutLan,layoutLanHost,layoutConsole,layoutConsoleDetail,layoutSignal,layoutSignalTargets,pick,get buffer(){return words.buffer;},get limit(){return limit;},
     get hits(){return hits;},get bottom(){return bottom;}};
 }

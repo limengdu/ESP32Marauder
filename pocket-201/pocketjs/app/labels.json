@@ -1,6 +1,7 @@
 {
   "wifi": ["Wi-Fi Scan", "Wi-Fi 扫描"],
   "dual": ["Dual band", "双频巡检"],
+  "zigbee": ["Zigbee/15.4", "Zigbee 频段"],
   "clients": ["Clients", "终端与探测"],
   "map": ["Signal map", "信号地图"],
   "motion": ["Motion", "动作感知"],

@@ -12,6 +12,7 @@ enum {
     STORAGE_MAX_LINKS = 12,
     STORAGE_MAX_BLE = 32,
     STORAGE_MAX_MAP_PTS = 48,
+    STORAGE_MAX_ALERTS = 24,
 };
 
 typedef struct __attribute__((packed)) {
@@ -71,6 +72,17 @@ typedef struct __attribute__((packed)) {
     uint32_t ts;
 } saved_map_pt_t;
 
+typedef struct __attribute__((packed)) {
+    uint8_t kind;
+    uint8_t channel;
+    int8_t rssi;
+    uint8_t reserved;
+    uint16_t count;
+    uint32_t ts;
+    uint8_t mac[6];
+    char label[32];
+} saved_alert_t;
+
 nvs_handle_t storage_init(void);
 
 size_t storage_load_aps(saved_ap_t *out, size_t max_count);
@@ -95,3 +107,7 @@ void storage_clear_ble(void);
 size_t storage_load_map_pts(saved_map_pt_t *out, size_t max_count);
 bool storage_save_map_pts(const saved_map_pt_t *pts, size_t count);
 void storage_clear_map_pts(void);
+
+size_t storage_load_alerts(saved_alert_t *out, size_t max_count);
+bool storage_save_alerts(const saved_alert_t *alerts, size_t count);
+void storage_clear_alerts(void);

@@ -2,6 +2,7 @@
 #include "network.h"
 #include "scanner.h"
 #include "storage.h"
+#include "zigbee.h"
 #include "esp_event.h"
 #include "esp_netif.h"
 #include "esp_timer.h"
@@ -115,6 +116,32 @@ void network_release_radio(void)
     }
 }
 
+bool network_suspend_for_154(void)
+{
+    if (!initialized) return true;
+    if (state == JOINING || state == ONLINE || pending_resume) {
+        resume_after_radio = true;
+        pending_resume = false;
+        if (state == JOINING || state == ONLINE) esp_wifi_disconnect();
+        state = OFF;
+    } else if (state == FAILED) {
+        state = OFF;
+    }
+    if (started) {
+        esp_wifi_stop();
+        started = false;
+    }
+    return true;
+}
+
+void network_resume_after_154(void)
+{
+    if (resume_after_radio) {
+        resume_after_radio = false;
+        pending_resume = true;
+    }
+}
+
 static JSValue address(JSContext *js, const esp_ip4_addr_t *addr)
 {
     char text[16];
@@ -207,6 +234,7 @@ static void connect_with_cred(const char *ssid, const char *password)
 
     scanner_stop();
     csi_stop();
+    zigbee_stop();
     resume_after_radio = false;
     pending_resume = false;
     stop_station(OFF);

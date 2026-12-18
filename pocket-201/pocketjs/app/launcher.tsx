@@ -24,6 +24,7 @@ const board = { mv:-1, second:0, minute:-1, link:null, stats:null, language:1, s
   capCmd:0, capMode:0, capDuration:30, capChannel:1, capTarget:"", capture:null as any,
   lanCmd:0, lanTarget:"", lan:null as any,
   detectCmd:0, detect:null as any,
+  zbCmd:0, zb:null as any,
   consoleCmd:0, clockBase:-1,
   pressAmt:0, pressX:0, pressY:0, rippleX:0, rippleY:0, rippleP:0, scrollA:0, scrollOver:0, bootP:0, pulse:0 };
 (globalThis as typeof globalThis & { pocketBoard: typeof board }).pocketBoard = board;
@@ -108,6 +109,8 @@ export default function Launcher() {
     get lan(){return board.lan;},
     get detectCmd(){return board.detectCmd;}, set detectCmd(v:number){board.detectCmd=v;},
     get detect(){return board.detect;},
+    get zbCmd(){return board.zbCmd;}, set zbCmd(v:number){board.zbCmd=v;},
+    get zb(){return board.zb;},
     get consoleCmd(){return board.consoleCmd;}, set consoleCmd(v:number){board.consoleCmd=v;},
     get clockBase(){return board.clockBase;}
   },toggleLanguage);

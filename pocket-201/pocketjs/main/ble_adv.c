@@ -31,7 +31,7 @@ static void check_uuid_tag(uint16_t uuid, ble_adv_info_t *out)
     }
     if (uuid == 0x3081 || uuid == 0x3082 || uuid == 0x3083) {
         out->tag = BLE_TAG_FLIPPER;
-    } else if ((uuid == 0xFD44 || uuid == 0xFCB2) && out->tag == BLE_TAG_NONE) {
+    } else if ((uuid == 0xFD44 || uuid == 0xFCB2 || uuid == 0xFEED || uuid == 0xFD5A) && out->tag == BLE_TAG_NONE) {
         out->tag = BLE_TAG_AIRTAG;
     }
 }

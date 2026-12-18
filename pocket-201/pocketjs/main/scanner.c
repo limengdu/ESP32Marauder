@@ -6,6 +6,7 @@
 #include "scanner.h"
 #include "network.h"
 #include "storage.h"
+#include "zigbee.h"
 #include "esp_event.h"
 #include "esp_heap_caps.h"
 #include "esp_timer.h"
@@ -949,6 +950,7 @@ static bool start_scan_cmd(JSContext *js, JSValue board, int32_t cmd, uint16_t d
     ble_stop();
     capture_stop();
     detect_stop();
+    zigbee_stop();
     if (active) finish_active_scan();
 
     uint8_t next_bssid[6] = {0};
@@ -1173,4 +1175,44 @@ void scanner_update(JSContext *js, JSValue board, uint16_t duration_s, bool chan
     }
 
     if (dirty) publish_snapshot(js, board, now, pub_mask);
+}
+
+bool scanner_lookup_ssid(const uint8_t bssid[6], char out[33])
+{
+    if (!out || !bssid) return false;
+    out[0] = 0;
+    portENTER_CRITICAL(&scan_mux);
+    int idx = find_ap_locked(bssid);
+    if (idx >= 0) snprintf(out, 33, "%s", aps[idx].ssid);
+    portEXIT_CRITICAL(&scan_mux);
+    return out[0] != 0;
+}
+
+void scanner_export_usb(void (*emit_line)(const char *line))
+{
+    if (!emit_line || !snap_buf) return;
+    portENTER_CRITICAL(&scan_mux);
+    uint8_t n = ap_count;
+    if (n > 0) memcpy(snap_buf->aps, aps, n * sizeof(scan_ap_t));
+    portEXIT_CRITICAL(&scan_mux);
+
+    char line[256];
+    for (uint8_t i = 0; i < n; i++) {
+        const scan_ap_t *a = &snap_buf->aps[i];
+        char mac[18], essid[96];
+        snprintf(mac, sizeof(mac), "%02X:%02X:%02X:%02X:%02X:%02X",
+                 a->bssid[0], a->bssid[1], a->bssid[2], a->bssid[3], a->bssid[4], a->bssid[5]);
+        size_t j = 0;
+        for (size_t k = 0; a->ssid[k] && j + 2 < sizeof(essid); k++) {
+            char c = a->ssid[k];
+            if (c == '"' || c == '\\') essid[j++] = '\\';
+            essid[j++] = ((unsigned char)c >= 0x20 && (unsigned char)c < 0x7f) ? c : '?';
+        }
+        essid[j] = 0;
+        snprintf(line, sizeof(line),
+                 "C5SYNC AP {\"bssid\":\"%s\",\"ssid\":\"%s\",\"ch\":%u,\"rssi\":%d,\"auth\":\"%s\",\"stations\":%u,\"frames\":%u,\"sel\":%u}",
+                 mac, essid, (unsigned)a->channel, (int)a->rssi, auth_label(a->auth),
+                 (unsigned)a->stations, (unsigned)a->frames, (unsigned)(a->selected ? 1 : 0));
+        emit_line(line);
+    }
 }

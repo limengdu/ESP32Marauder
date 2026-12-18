@@ -19,6 +19,7 @@
 #include "position.h"
 #include "scanner.h"
 #include "storage.h"
+#include "zigbee.h"
 #include "esp_chip_info.h"
 #include "pocket/guest_idf.h"
 #include "pocket/package_source.h"
@@ -247,6 +248,73 @@ static void serial_log_push(uint32_t sec, char dir, const char *text)
     serial_log_seq++;
 }
 
+static void usb_write_paced(const char *line)
+{
+    if (!usb_serial_jtag_is_connected() || !line) return;
+    size_t len = strlen(line);
+    size_t off = 0;
+    int stalls = 0;
+    while (off < len) {
+        size_t chunk = len - off;
+        if (chunk > 256) chunk = 256;
+        int n = usb_serial_jtag_write_bytes(line + off, chunk, pdMS_TO_TICKS(30));
+        if (n > 0) {
+            off += (size_t)n;
+            serial_tx_bytes += (unsigned)n;
+            stalls = 0;
+        } else {
+            if (++stalls >= 8) break;
+            vTaskDelay(pdMS_TO_TICKS(4));
+        }
+    }
+    (void)usb_serial_jtag_write_bytes("\n", 1, pdMS_TO_TICKS(20));
+    serial_tx_bytes++;
+    vTaskDelay(pdMS_TO_TICKS(2));
+}
+
+static void export_handheld_sync(uint32_t sec)
+{
+    saved_map_pt_t pts[STORAGE_MAX_MAP_PTS];
+    size_t map_n = storage_load_map_pts(pts, STORAGE_MAX_MAP_PTS);
+
+    char header[160];
+    snprintf(header, sizeof(header),
+             "C5SYNC BEGIN {\"fw\":\"pocketjs-c5\",\"ts\":%lu,\"map\":%u}",
+             (unsigned long)sec, (unsigned)map_n);
+    usb_write_paced(header);
+
+    scanner_export_usb(usb_write_paced);
+
+    char line[224];
+    for (size_t i = 0; i < map_n; i++) {
+        char mac[18], ssid_raw[33], ssid_esc[72];
+        snprintf(mac, sizeof(mac), "%02X:%02X:%02X:%02X:%02X:%02X",
+                 pts[i].bssid[0], pts[i].bssid[1], pts[i].bssid[2],
+                 pts[i].bssid[3], pts[i].bssid[4], pts[i].bssid[5]);
+        (void)scanner_lookup_ssid(pts[i].bssid, ssid_raw);
+        size_t j = 0;
+        for (size_t k = 0; ssid_raw[k] && j + 2 < sizeof(ssid_esc); k++) {
+            char c = ssid_raw[k];
+            if (c == '"' || c == '\\') ssid_esc[j++] = '\\';
+            ssid_esc[j++] = ((unsigned char)c >= 0x20 && (unsigned char)c < 0x7f) ? c : '?';
+        }
+        ssid_esc[j] = 0;
+        double scale = pts[i].mode ? 1000000.0 : 1000.0;
+        snprintf(line, sizeof(line),
+                 "C5SYNC MAP {\"bssid\":\"%s\",\"ssid\":\"%s\",\"mode\":\"%s\",\"rssi\":%d,\"x\":%.6f,\"y\":%.6f,\"ts\":%lu}",
+                 mac, ssid_esc, pts[i].mode ? "geo" : "indoor", (int)pts[i].rssi,
+                 (double)pts[i].x_e6 / scale, (double)pts[i].y_e6 / scale,
+                 (unsigned long)pts[i].ts);
+        usb_write_paced(line);
+    }
+
+    detect_export_usb(usb_write_paced);
+    ble_export_usb(usb_write_paced);
+    zigbee_export_usb(usb_write_paced);
+    usb_write_paced("C5SYNC END");
+    serial_log_push(sec, 'T', "exported handheld sync");
+}
+
 static void usb_send_line(uint32_t sec, const char *text, const char *log_text)
 {
     if (usb_serial_jtag_is_connected() && text) {
@@ -284,15 +352,19 @@ static void receive_usb(int seconds)
             } else if (!strncmp(line, "$GPGGA,", 7) || !strncmp(line, "$GNGGA,", 7)) {
                 fix_time = !overflow && position_parse(line, &fix) ? esp_timer_get_time() : 0;
             } else if (!overflow && strcmp(line, "PING") == 0) {
-                usb_send_line((uint32_t)seconds, "C5 PONG", "C5 PONG");
+                usb_send_line((uint32_t)seconds, "C5 PONG pocketjs", "C5 PONG pocketjs");
+            } else if (!overflow && strcmp(line, "EXPORT") == 0) {
+                export_handheld_sync((uint32_t)seconds);
             } else if (!overflow && strcmp(line, "HELP") == 0) {
                 usb_send_line((uint32_t)seconds,
-                              "C5 cmds: STATUS PING HELP T<HHMMSS> BLESCAN PCAP CAPTEST LANTEST DETECTTEST",
-                              "cmds: STATUS PING HELP ...");
+                              "C5 cmds: STATUS PING EXPORT HELP T<HHMMSS> BLESCAN ZBSCAN PCAP CAPTEST LANTEST DETECTTEST",
+                              "cmds: STATUS PING EXPORT HELP ...");
             } else if (!overflow && strcmp(line, "STATUS") == 0) {
                 send_status_now = true;
             } else if (!overflow && strcmp(line, "BLESCAN") == 0) {
                 ble_trigger_diag_scan(5);
+            } else if (!overflow && strcmp(line, "ZBSCAN") == 0) {
+                zigbee_trigger_diag(5);
             } else if (!overflow && strcmp(line, "PCAP") == 0) {
                 capture_trigger_export();
             } else if (!overflow && strcmp(line, "CAPTEST") == 0) {
@@ -381,6 +453,7 @@ void app_main(void)
     detect_init();
     ble_init();
     capture_init();
+    zigbee_init();
 #ifdef POCKET_BENCH
     language = 1;
     short_swipe = 1;
@@ -447,6 +520,7 @@ void app_main(void)
     lan_publish_initial(js, board);
     detect_publish_initial(js, board);
     ble_publish_initial(js, board);
+    zigbee_publish_initial(js, board);
     network_restore(js, board);
     ble_start();
     publish_map_points(js, board);
@@ -486,6 +560,7 @@ void app_main(void)
         csi_update(js, board, ui_busy);
         ble_update(js, board, ui_busy);
         capture_update(js, board, ui_busy);
+        zigbee_update(js, board, ui_busy);
         int64_t t_tick0 = esp_timer_get_time();
         int32_t status = pocket_runtime_tick(runtime);
         int64_t tick_us = esp_timer_get_time() - t_tick0;
